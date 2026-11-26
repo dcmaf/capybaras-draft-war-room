@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "Cousins & Peeps — ESPN Live Draft Sync",
+  "version": "1.0.0",
+  "description": "Reads live picks from your open ESPN Fantasy Draft Room tab and mirrors them instantly to your Draft War Room.",
+  "permissions": ["tabs"],
+  "host_permissions": [
+    "https://fantasy.espn.com/*",
+    "https://*.github.io/*",
+    "http://localhost:*/*",
+    "http://127.0.0.1:*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://fantasy.espn.com/football/draft*"],
+      "js": ["espn_scraper.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://*.github.io/*",
+        "http://localhost:*/*",
+        "http://127.0.0.1:*/*"
+      ],
+      "js": ["warroom_bridge.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

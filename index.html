@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <meta name="theme-color" content="#0b0f19" />
+  <title>Cousins &amp; Peeps — Draft War Room</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="stylesheet" href="./css/styles.css" />
+  <!-- Optional CDNs for zero-setup WebRTC Phone Mirroring (PeerJS) & QR code generation -->
+  <script defer src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sticky Top Command Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot" id="syncDot"></span>
+        <span>Cousins &amp; Peeps War Room</span>
+        <span class="pill" id="syncBadge" style="font-size:11px;">Manual</span>
+      </div>
+
+      <div class="status-pills">
+        <span class="pill" id="pickCounterPill">Rd 1.01 · #1</span>
+        <span class="pill" id="turnStatusPill">ON THE CLOCK</span>
+        <span class="pill pill-timer" id="timerPill">60s</span>
+      </div>
+
+      <div class="toolbar-actions">
+        <button class="btn btn-active" id="btnModeLive" title="Live ESPN Draft Mode">Live Draft</button>
+        <button class="btn" id="btnModeSim" title="60s Rapid-Fire Training Mode">Sim / Train</button>
+        <button class="btn" id="btnOrderModal" title="Set 8-Team Draft Order">Order</button>
+        <button class="btn" id="btnPairPhone" title="Mirror Live Board to Phone via QR Code">📱 Pair Phone</button>
+        <button class="btn" id="btnAudioToggle" title="Toggle Turn & 15s Audio Chimes">🔊</button>
+        <button class="btn" id="btnThemeToggle" title="Toggle Dark/Light Theme">🌓</button>
+        <button class="btn" id="btnSettings" title="Gemini BYOK Key & Settings">⚙️</button>
+      </div>
+    </header>
+
+    <!-- Sim / Training Controls Strip (visible in Sim Mode) -->
+    <div class="sim-strip hidden" id="simStrip">
+      <strong>Training Mode:</strong>
+      <label>My Slot:
+        <select id="simSlotSelect">
+          <option value="1">1.01</option>
+          <option value="2">1.02</option>
+          <option value="3">1.03</option>
+          <option value="4">1.04</option>
+          <option value="5">1.05</option>
+          <option value="6">1.06</option>
+          <option value="7">1.07</option>
+          <option value="8">1.08</option>
+          <option value="random">Random</option>
+        </select>
+      </label>
+      <label>Clock:
+        <select id="simClockSelect">
+          <option value="60">60s (Real)</option>
+          <option value="30">30s (Drill)</option>
+          <option value="0">Untimed</option>
+        </select>
+      </label>
+      <label>Rival Pace:
+        <select id="simPaceSelect">
+          <option value="burst">Rapid-Fire Bursts (1–3s)</option>
+          <option value="realistic">Realistic (3–7s)</option>
+          <option value="instant">Instant</option>
+        </select>
+      </label>
+      <button class="btn btn-primary" id="btnSimStartPause">▶ Start Mock</button>
+      <button class="btn" id="btnSimRewind" title="Rewind to your previous pick">⏪ Rewind Turn</button>
+      <button class="btn" id="btnSimAutoFinish" title="Auto-complete remaining picks with our strategy & grade">⚡ Auto-Finish &amp; Grade</button>
+      <button class="btn btn-danger" id="btnSimReset">Reset</button>
+    </div>
+
+    <!-- Mobile Tab Switcher -->
+    <nav class="mobile-tabs" id="mobileTabs">
+      <button class="btn btn-active" data-tab="board">Top Board</button>
+      <button class="btn" data-tab="roster">My Roster</button>
+      <button class="btn" data-tab="rivals">Rivals &amp; Log</button>
+    </nav>
+
+    <!-- 3-Column Desktop War Room / Stacked Mobile Panels -->
+    <main class="war-room">
+      <!-- Panel 1: Dynamic Top Board -->
+      <section class="panel" id="panelBoard">
+        <div class="panel-header">
+          <span class="panel-title">Dynamic Strategy Board</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="player-meta" id="boardHint">Tap any player for full rationale</span>
+            <button class="btn btn-sm" id="btnUndo" title="Undo last pick (Ctrl+Z)">↩ Undo</button>
+          </div>
+        </div>
+        <div class="board-controls">
+          <div class="search-row">
+            <input type="text" id="quickSearch" class="search-input" placeholder="Quick search (Enter = Mark Taken · Shift+Enter = Draft for Me)..." autocomplete="off" />
+            <button class="btn btn-sm" id="btnClearSearch">Clear</button>
+          </div>
+          <div class="pos-filters" id="posFilters">
+            <button class="btn btn-active" data-pos="ALL">ALL</button>
+            <button class="btn" data-pos="RB">RB</button>
+            <button class="btn" data-pos="WR">WR</button>
+            <button class="btn" data-pos="TE">TE</button>
+            <button class="btn" data-pos="QB">QB</button>
+            <button class="btn" data-pos="D/ST">D/ST</button>
+            <button class="btn" data-pos="K">K</button>
+          </div>
+        </div>
+        <div class="board-list" id="boardList">
+          <div style="padding:20px; color:var(--muted);">Loading draft kit...</div>
+        </div>
+      </section>
+
+      <!-- Panel 2: My Roster & Bye Dashboard -->
+      <section class="panel mobile-hidden" id="panelRoster">
+        <div class="panel-header">
+          <span class="panel-title">Cascavel Capybaras</span>
+          <span class="player-meta" id="rosterCountLabel">0 / 16</span>
+        </div>
+        <div class="quota-grid" id="quotaGrid"></div>
+        <div class="roster-slots" id="rosterSlots"></div>
+      </section>
+
+      <!-- Panel 3: Rival Radar & Live Draft Log -->
+      <section class="panel mobile-hidden" id="panelRivals">
+        <div class="panel-header">
+          <span class="panel-title">Rival Radar &amp; Draft Log</span>
+          <button class="btn btn-sm" id="btnViewFullGrid">8×16 Grid</button>
+        </div>
+        <div class="hoard-bar" id="hoardBar"></div>
+        <div class="upcoming-strip" id="upcomingStrip"></div>
+        <div class="draft-log" id="draftLog"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Tap-to-Inspect Rationale Drawer -->
+  <div class="drawer-backdrop" id="rationaleBackdrop">
+    <aside class="drawer" id="rationaleDrawer">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+        <div>
+          <div style="display:flex; align-items:center; gap:6px;" id="drawerHead"></div>
+          <div class="player-meta" id="drawerSub" style="margin-top:4px;"></div>
+        </div>
+        <button class="btn btn-sm" id="btnCloseDrawer">✕</button>
+      </div>
+      <div id="drawerBody" style="display:flex; flex-direction:column; gap:12px;"></div>
+    </aside>
+  </div>
+
+  <!-- Draft Order Setup Modal -->
+  <div class="modal-backdrop" id="orderModal">
+    <div class="modal">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong>8-Team Draft Order Setup (Slots 1.01 – 1.08)</strong>
+        <button class="btn btn-sm" data-close-modal="orderModal">✕</button>
+      </div>
+      <div class="player-meta">Auto-detected when ESPN Chrome Extension is active, or set manually in 15 seconds below.</div>
+      <div id="orderInputs" style="display:grid; grid-template-columns:1fr 1fr; gap:8px;"></div>
+      <div style="display:flex; justify-content:space-between; gap:8px; margin-top:6px;">
+        <button class="btn" id="btnShuffleOrder">🎲 Randomize Order</button>
+        <div style="display:flex; gap:6px;">
+          <button class="btn" id="btnReset2026Order">2026 Order</button>
+          <button class="btn btn-primary" id="btnSaveOrder">Apply Order</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Phone QR Pairing Modal -->
+  <div class="modal-backdrop" id="qrModal">
+    <div class="modal">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong>📱 Mirror Live Board to Phone (WebRTC QR)</strong>
+        <button class="btn btn-sm" data-close-modal="qrModal">✕</button>
+      </div>
+      <div class="player-meta">Scan with your phone camera to receive live picks from this laptop over peer-to-peer WebRTC (zero cloud account needed).</div>
+      <div id="qrContainer" style="display:flex; justify-content:center; padding:12px; background:#fff; border-radius:10px; align-self:center;"></div>
+      <div id="qrLinkText" class="player-meta" style="word-break:break-all; text-align:center;"></div>
+      <div id="qrStatus" style="text-align:center; font-weight:700; font-size:12px;"></div>
+    </div>
+  </div>
+
+  <!-- Settings / BYOK Gemini Modal -->
+  <div class="modal-backdrop" id="settingsModal">
+    <div class="modal">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong>⚙️ Settings &amp; Optional Gemini Tiebreaker</strong>
+        <button class="btn btn-sm" data-close-modal="settingsModal">✕</button>
+      </div>
+      <div class="player-meta">
+        Optional: Paste a free Google AI Studio Gemini API key to enable live "Ask Gemini" tiebreakers in the Rationale Drawer.
+        Your key is saved <strong>only in this browser's localStorage</strong> and is never uploaded to GitHub.
+      </div>
+      <input type="password" id="geminiKeyInput" class="search-input" placeholder="AIzaSy... (leave blank to disable)" />
+      <div style="display:flex; justify-content:flex-end; gap:6px;">
+        <button class="btn btn-danger" id="btnClearGeminiKey">Clear Key</button>
+        <button class="btn btn-primary" id="btnSaveGeminiKey">Save Key</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full 8x16 Snake Grid Modal -->
+  <div class="modal-backdrop" id="gridModal">
+    <div class="modal" style="width:940px;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong>Full 8×16 Snake Draft Board</strong>
+        <button class="btn btn-sm" data-close-modal="gridModal">✕</button>
+      </div>
+      <div id="fullGridContainer" style="overflow-x:auto;"></div>
+    </div>
+  </div>
+
+  <!-- Post-Mock Scorecard & 2026 Outcome Modal -->
+  <div class="modal-backdrop" id="gradeModal">
+    <div class="modal" style="width:680px;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong>🏆 Post-Mock Strategy Scorecard &amp; 2026 Outcome Grader</strong>
+        <button class="btn btn-sm" data-close-modal="gradeModal">✕</button>
+      </div>
+      <div id="gradeBody" style="display:flex; flex-direction:column; gap:12px;"></div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

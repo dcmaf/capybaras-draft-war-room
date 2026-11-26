@@ -1,0 +1,226 @@
+/**
+ * rivalPersonas.js - All 7 Cousins and Peeps rival behavioral profiles (2026 baseline)
+ * Includes slot-adaptive Sloppy Mudpies (Hero RB early/mid, WR-WR late).
+ */
+
+export const MY_TEAM_NAME = "Cascavel Capybaras";
+
+export const POS_MAX = { QB: 4, RB: 8, WR: 8, TE: 3, "D/ST": 2, K: 2 };
+
+export const RIVAL_PERSONAS = {
+  "Sloppy Mudpies": {
+    name: "Sloppy Mudpies",
+    shortName: "Mudpies",
+    archetype: "Sharp Value Sniper (Slot-Adaptive)",
+    adpNoise: 0.45,
+    wrEarlyBias: -4.0,
+    rbEarlyBias: 0.0,
+    qbTargetRd: 8,
+    qbDraftCount: 2,
+    teTargetRd: 4,
+    teDraftCount: 1,
+    dstRd: 15,
+    kRd: 16,
+    note: "Sharpest rival (+7.5 ADP value). Adapts Hero RB early / WR-WR late; snipes >=2-rd RB/WR discounts in Rds 7-13.",
+  },
+  "Little Buff Babies": {
+    name: "Little Buff Babies",
+    shortName: "Buff Babies",
+    archetype: "Passive Early-K/DST Scavenger",
+    adpNoise: 0.65,
+    wrEarlyBias: -1.0,
+    rbEarlyBias: -1.0,
+    qbTargetRd: 9,
+    qbDraftCount: 2,
+    teTargetRd: 10,
+    teDraftCount: 2,
+    dstRd: 14,
+    kRd: 11,
+    note: "Solid ADP early (+6.1), then takes K Rd 11, D/ST Rd 14, 2 QBs & 2 TEs.",
+  },
+  "Charlotte Innuendos": {
+    name: "Charlotte Innuendos",
+    shortName: "Charlotte",
+    archetype: "RB-Heavy & TE/DST Hoarder",
+    adpNoise: 0.90,
+    wrEarlyBias: 2.0,
+    rbEarlyBias: -6.0,
+    qbTargetRd: 10,
+    qbDraftCount: 2,
+    teTargetRd: 6,
+    teDraftCount: 1,
+    dstRd: 16,
+    kRd: 15,
+    note: "Hammers RB early (RB-RB-WR-RB; 7 RBs drafted), reaches for TE Rd 6 and 2 QBs.",
+  },
+  "Bryce's Bumbling Baboons": {
+    name: "Bryce's Bumbling Baboons",
+    shortName: "Bryce",
+    archetype: "Early-Onesie & Name Reacher",
+    adpNoise: 1.15,
+    wrEarlyBias: -2.0,
+    rbEarlyBias: 0.0,
+    qbTargetRd: 3,
+    qbDraftCount: 2,
+    teTargetRd: 5,
+    teDraftCount: 2,
+    dstRd: 15,
+    kRd: 16,
+    note: "Heavy reacher (-9.1 ADP). Triggers Rd 3 QB run & Rd 5 TE run; drafts 2 QBs & 2 TEs.",
+  },
+  "Carolina Corndawgz": {
+    name: "Carolina Corndawgz",
+    shortName: "Corndawgz",
+    archetype: "Zero-Waiver Early-QB Casual",
+    adpNoise: 0.60,
+    wrEarlyBias: 0.0,
+    rbEarlyBias: -1.5,
+    qbTargetRd: 3,
+    qbDraftCount: 2,
+    teTargetRd: 6,
+    teDraftCount: 1,
+    dstRd: 16,
+    kRd: 14,
+    note: "Takes elite QB Rd 3, K Rd 14, 2 QBs drafted, buys fallen brand-name veterans.",
+  },
+  "The Pisgah Waterdogs": {
+    name: "The Pisgah Waterdogs",
+    shortName: "Waterdogs",
+    archetype: "Chaos Reacher & Hyper-Churner",
+    adpNoise: 1.45,
+    wrEarlyBias: -1.5,
+    rbEarlyBias: 3.0,
+    qbTargetRd: 6,
+    qbDraftCount: 3,
+    teTargetRd: 9,
+    teDraftCount: 2,
+    dstRd: 7,
+    kRd: 8,
+    note: "Extreme reacher (-15.4 ADP): D/ST Rd 7, K Rd 8, 3 QBs, 2 TEs. Pushes huge RB/WR value down.",
+  },
+  "D’s Nuts": {
+    name: "D’s Nuts",
+    shortName: "D's Nuts",
+    archetype: "Brand-Name Reacher",
+    adpNoise: 1.05,
+    wrEarlyBias: 0.0,
+    rbEarlyBias: -1.5,
+    qbTargetRd: 5,
+    qbDraftCount: 2,
+    teTargetRd: 8,
+    teDraftCount: 1,
+    dstRd: 13,
+    kRd: 16,
+    note: "Reaches for recognizable names (QB Rd 5, TE Rd 8, D/ST Rd 13); drafts 2 QBs.",
+  },
+};
+
+export const ALL_TEAM_NAMES = [
+  MY_TEAM_NAME,
+  "D’s Nuts",
+  "Carolina Corndawgz",
+  "Bryce's Bumbling Baboons",
+  "Little Buff Babies",
+  "The Pisgah Waterdogs",
+  "Sloppy Mudpies",
+  "Charlotte Innuendos",
+];
+
+export function randNormal(rng = Math.random) {
+  let u = 0, v = 0;
+  while (u === 0) u = rng();
+  while (v === 0) v = rng();
+  return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+}
+
+/**
+ * Generates noisy ADP lookup for a single persona in one simulation/survival draw.
+ */
+export function buildPersonaNoisyAdp(persona, players, rng = Math.random) {
+  const map = new Map();
+  for (const p of players) {
+    map.set(p.id, p.adp + randNormal(rng) * (p.adpStdev || 6) * persona.adpNoise);
+  }
+  return map;
+}
+
+/**
+ * Selects a rival's draft pick based on their real 2026 persona + slot-adaptive Mudpies logic.
+ */
+export function chooseRivalPick(persona, round, overall, slotNum, rosterPlayers, availablePlayers, noisyAdpMap) {
+  const posCounts = { QB: 0, RB: 0, WR: 0, TE: 0, "D/ST": 0, K: 0 };
+  for (const p of rosterPlayers) {
+    posCounts[p.position] = (posCounts[p.position] || 0) + 1;
+  }
+
+  const getAdp = (p) => (noisyAdpMap ? noisyAdpMap.get(p.id) ?? p.adp : p.adp);
+  const pickBestAtPos = (pos) => {
+    const cands = availablePlayers.filter((p) => p.position === pos);
+    if (!cands.length) return null;
+    return cands.reduce((a, b) => (getAdp(a) <= getAdp(b) ? a : b));
+  };
+
+  if (round === persona.dstRd && posCounts["D/ST"] === 0) {
+    const p = pickBestAtPos("D/ST");
+    if (p) return p;
+  }
+  if (round === persona.kRd && posCounts["K"] === 0) {
+    const p = pickBestAtPos("K");
+    if (p) return p;
+  }
+  if (round === persona.qbTargetRd && posCounts["QB"] === 0) {
+    const p = pickBestAtPos("QB");
+    if (p) return p;
+  }
+  if (round === persona.teTargetRd && posCounts["TE"] === 0) {
+    const p = pickBestAtPos("TE");
+    if (p) return p;
+  }
+
+  const missing = ["QB", "TE", "D/ST", "K"].filter((pos) => posCounts[pos] === 0);
+  if (missing.length >= 17 - round) {
+    const p = pickBestAtPos(missing[0]);
+    if (p) return p;
+  }
+
+  let best = null;
+  let bestScore = Infinity;
+
+  for (const p of availablePlayers) {
+    const pos = p.position;
+    if (posCounts[pos] >= (POS_MAX[pos] || 8)) continue;
+    if (pos === "D/ST" && round < persona.dstRd) continue;
+    if (pos === "K" && round < persona.kRd) continue;
+    if (pos === "QB" && posCounts["QB"] >= persona.qbDraftCount) continue;
+    if (pos === "TE" && posCounts["TE"] >= persona.teDraftCount) continue;
+
+    let sc = getAdp(p);
+
+    if (persona.name === "Sloppy Mudpies") {
+      // Slot-adaptive Mudpies: Hero RB in 1.01-1.05, WR-WR in 1.06-1.08
+      if (round === 1) {
+        if (slotNum <= 5 && pos === "RB") sc -= 4.0;
+        else if (slotNum >= 6 && pos === "WR") sc -= 5.0;
+      } else if (round <= 4) {
+        if (pos === "WR" && posCounts["WR"] < 3) sc -= 4.0;
+        else if (pos === "RB" && posCounts["RB"] === 0) sc -= 2.5;
+      }
+      if (round >= 7 && (pos === "RB" || pos === "WR") && overall - p.adp >= 15) {
+        sc -= 6.0;
+      }
+    } else if (round <= 4) {
+      if (pos === "WR") sc += persona.wrEarlyBias;
+      if (pos === "RB") sc += persona.rbEarlyBias;
+    }
+
+    if (round >= 10 && pos === "QB" && posCounts["QB"] < persona.qbDraftCount) sc -= 18.0;
+    if (round >= 10 && pos === "TE" && posCounts["TE"] < persona.teDraftCount) sc -= 14.0;
+
+    if (sc < bestScore) {
+      bestScore = sc;
+      best = p;
+    }
+  }
+
+  return best || availablePlayers[0];
+}
