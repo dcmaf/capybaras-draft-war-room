@@ -1249,11 +1249,27 @@ function openOrderModal() {
       return `
         <label style="display:flex; flex-direction:column; gap:3px; font-size:12px;">
           <strong>Slot 1.0${idx + 1}</strong>
-          <select class="search-input order-slot-select" data-slot="${idx}">${opts}</select>
+          <select class="search-input order-slot-select" data-slot="${idx}" data-prev="${escapeHtml(teamName)}">${opts}</select>
         </label>
       `;
     })
     .join("");
+
+  // Auto-swap with the team previously holding the selected value so no team can appear twice
+  const selects = [...container.querySelectorAll(".order-slot-select")];
+  selects.forEach((sel) => {
+    sel.addEventListener("change", () => {
+      const prevVal = sel.dataset.prev;
+      const newVal = sel.value;
+      const other = selects.find((s) => s !== sel && s.value === newVal);
+      if (other && prevVal) {
+        other.value = prevVal;
+        other.dataset.prev = prevVal;
+      }
+      sel.dataset.prev = newVal;
+    });
+  });
+
   openModal("orderModal");
 }
 
@@ -1599,11 +1615,17 @@ function wireEvents() {
       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
     }
     const selects = [...document.querySelectorAll(".order-slot-select")];
-    selects.forEach((sel, idx) => (sel.value = shuffled[idx]));
+    selects.forEach((sel, idx) => {
+      sel.value = shuffled[idx];
+      sel.dataset.prev = shuffled[idx];
+    });
   });
   $("btnReset2026Order").addEventListener("click", () => {
     const selects = [...document.querySelectorAll(".order-slot-select")];
-    selects.forEach((sel, idx) => (sel.value = DEFAULT_2026_ORDER[idx]));
+    selects.forEach((sel, idx) => {
+      sel.value = DEFAULT_2026_ORDER[idx];
+      sel.dataset.prev = DEFAULT_2026_ORDER[idx];
+    });
   });
   $("btnSaveOrder").addEventListener("click", applyOrderFromModal);
 
