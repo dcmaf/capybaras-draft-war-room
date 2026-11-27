@@ -84,6 +84,7 @@ const state = {
   lastRanking: null,
   lastSnipeMap: new Map(),
   lastUpcoming: [],
+  lastAdaptedPersonas: new Map(),
   syncStatus: {
     extensionConnected: false,
     phonePeersCount: 0,
@@ -640,11 +641,12 @@ function recomputeBoard() {
   }
 
   const top18 = ranking.ranked.slice(0, 18);
-  const { snipeMap, upcoming } = computeSnipeRisks({
+  const { snipeMap, upcoming, adaptedPersonas } = computeSnipeRisks({
     topCandidates: top18,
     availablePlayers: avail,
     draftOrder: sess.draftOrder,
     rostersByTeam: rosters,
+    pickHistory: sess.pickHistory,
     currentOverall: Math.min(cur.overall, TOTAL_PICKS),
     mySlot,
     iterations: 120,
@@ -653,6 +655,7 @@ function recomputeBoard() {
   state.lastRanking = ranking;
   state.lastSnipeMap = snipeMap;
   state.lastUpcoming = upcoming;
+  state.lastAdaptedPersonas = adaptedPersonas || new Map();
 }
 
 function renderAll() {
@@ -1005,14 +1008,16 @@ function renderRivalsPanel() {
       const m = getPickMeta(ov, TEAM_COUNT);
       const tn = sess.draftOrder[m.slot - 1];
       const isMe = tn === MY_TEAM_NAME;
-      const persona = RIVAL_PERSONAS[tn];
+      const basePersona = RIVAL_PERSONAS[tn];
+      const adapted = state.lastAdaptedPersonas.get(tn);
+      const shiftBadge = adapted?.shifted ? `<span class="chip chip-amber" style="margin-left:4px;">Pivot Detected</span>` : "";
       const hint = isMe
         ? `Slot 1.0${m.slot} · Playbook Active`
-        : persona?.archetype || "Rival";
+        : adapted?.liveTag || basePersona?.archetype || "Rival";
       nextItems.push(`
         <div class="upcoming-item ${isMe ? "is-me" : ""}">
           <div>
-            <strong>${m.round}.${String(m.pickInRound).padStart(2, "0")} ${escapeHtml(persona?.shortName || tn)}</strong>
+            <strong>${m.round}.${String(m.pickInRound).padStart(2, "0")} ${escapeHtml(basePersona?.shortName || tn)}</strong>${shiftBadge}
             <div class="player-meta">${escapeHtml(hint)}</div>
           </div>
           <span class="player-meta">${ov === cur.overall ? "NOW" : `+${ov - cur.overall}`}</span>

@@ -134,6 +134,145 @@ export function randNormal(rng = Math.random) {
 }
 
 /**
+ * Online Bayesian Rival Adapter:
+ * Blends a rival's 2026 prior persona with their observed picks in the CURRENT draft
+ * so Snipe Risk % and Rival Radar adapt immediately if a manager changes strategy this year.
+ *
+ * @param {object} basePersona - 2026 prior from RIVAL_PERSONAS
+ * @param {Array<{overall:number, round:number, player:object}>} teamPicks - Actual picks made so far by this rival
+ * @param {number} currentRound - Current draft round (1..16)
+ */
+export function adaptRivalPersona(basePersona, teamPicks = [], currentRound = 1) {
+  const n = teamPicks.length;
+  if (!basePersona || n === 0) {
+    return {
+      ...basePersona,
+      liveTag: basePersona?.archetype || "Rival",
+      isAdapted: false,
+      shifted: false,
+    };
+  }
+
+  // Smooth Bayesian shrinkage weight: 0 picks -> 0, 2 picks -> 0.44, 4 picks -> 0.62, 8 picks -> 0.76
+  const w = Math.min(0.85, n / (n + 2.5));
+  const lerp = (prior, obs) => prior * (1 - w) + obs * w;
+
+  const earlyPicks = teamPicks.filter((h) => h.round <= 5);
+  const earlyRbs = earlyPicks.filter((h) => h.player.position === "RB").length;
+  const earlyWrs = earlyPicks.filter((h) => h.player.position === "WR").length;
+  const qbs = teamPicks.filter((h) => h.player.position === "QB");
+  const tes = teamPicks.filter((h) => h.player.position === "TE");
+  const earlyStream = teamPicks.filter(
+    (h) => (h.player.position === "D/ST" || h.player.position === "K") && h.round <= 12
+  );
+
+  // 1. Observed ADP discipline / sharpness (non-K/DST picks)
+  const skillOrOnesie = teamPicks.filter((h) => h.player.position !== "K" && h.player.position !== "D/ST");
+  let avgAdpVal = 0;
+  let meanAbsDev = 6;
+  if (skillOrOnesie.length > 0) {
+    avgAdpVal =
+      skillOrOnesie.reduce((acc, h) => acc + (h.overall - (h.player.adp ?? h.overall)), 0) /
+      skillOrOnesie.length;
+    meanAbsDev =
+      skillOrOnesie.reduce((acc, h) => acc + Math.abs(h.overall - (h.player.adp ?? h.overall)), 0) /
+      skillOrOnesie.length;
+  }
+
+  let obsNoise = basePersona.adpNoise;
+  if (skillOrOnesie.length >= 2) {
+    if (avgAdpVal <= -6 || meanAbsDev >= 13) obsNoise = 1.35;
+    else if (avgAdpVal <= -2.5) obsNoise = 1.05;
+    else if (avgAdpVal >= 2 && meanAbsDev <= 8.5) obsNoise = 0.48;
+    else obsNoise = 0.72;
+  }
+
+  // 2. Observed early RB vs WR build lean
+  let obsRbBias = basePersona.rbEarlyBias;
+  let obsWrBias = basePersona.wrEarlyBias;
+  let buildTag = null;
+
+  if (earlyPicks.length >= 2) {
+    if (earlyRbs >= 2 && earlyRbs - earlyWrs >= 2) {
+      obsRbBias = -5.5;
+      obsWrBias = 2.0;
+      buildTag = "RB-Heavy";
+    } else if (earlyWrs >= 2 && earlyWrs - earlyRbs >= 2) {
+      obsWrBias = -5.5;
+      obsRbBias = 2.0;
+      buildTag = "WR-Heavy";
+    } else if (earlyRbs >= 1 && earlyWrs >= 1) {
+      obsRbBias = -0.5;
+      obsWrBias = -0.5;
+      buildTag = "Balanced";
+    }
+  }
+
+  // 3. Observed Onesie timing & hoarding adaptation
+  let qbTargetRd = basePersona.qbTargetRd;
+  let teTargetRd = basePersona.teTargetRd;
+  let qbDraftCount = basePersona.qbDraftCount;
+  let teDraftCount = basePersona.teDraftCount;
+
+  if (qbs.length === 0 && currentRound > basePersona.qbTargetRd + 1) {
+    // They passed on their historical QB window -> push expected QB target later
+    qbTargetRd = Math.max(basePersona.qbTargetRd + 3, Math.min(11, currentRound + 2));
+  }
+  if (tes.length === 0 && currentRound > basePersona.teTargetRd + 1) {
+    teTargetRd = Math.max(basePersona.teTargetRd + 3, Math.min(11, currentRound + 2));
+  }
+  if (qbs.length >= 2 && currentRound <= 11) {
+    qbDraftCount = Math.max(qbDraftCount, 3);
+  }
+  if (tes.length >= 2 && currentRound <= 11) {
+    teDraftCount = Math.max(teDraftCount, 3);
+  }
+
+  // 4. Build concise live strategy label
+  const tags = [];
+  if (buildTag) tags.push(buildTag);
+  if (qbs.length >= 1 && qbs[0].round <= 4) tags.push("Early QB");
+  else if (qbs.length >= 2) tags.push("QB Hoard");
+  if (tes.length >= 1 && tes[0].round <= 4) tags.push("Early TE");
+  if (earlyStream.length >= 1) tags.push("Early K/DST");
+
+  if (skillOrOnesie.length >= 2) {
+    if (avgAdpVal <= -6) tags.push("Reacher");
+    else if (avgAdpVal >= 2.5) tags.push("Sharp Value");
+  }
+
+  const isAdapted = n >= 2 && tags.length > 0;
+  const liveTag = isAdapted ? `Live: ${tags.slice(0, 2).join(" · ")}` : basePersona.archetype;
+
+  // Detect notable strategy shift vs 2026 prior
+  const priorWasRbHeavy = basePersona.rbEarlyBias <= -4;
+  const priorWasWrHeavy = basePersona.wrEarlyBias <= -3.5;
+  const priorWasEarlyQb = basePersona.qbTargetRd <= 4;
+  const shifted =
+    isAdapted &&
+    ((priorWasRbHeavy && buildTag === "WR-Heavy") ||
+      (priorWasWrHeavy && buildTag === "RB-Heavy") ||
+      (priorWasEarlyQb && qbs.length === 0 && currentRound >= 6) ||
+      (!priorWasEarlyQb && qbs.length >= 1 && qbs[0].round <= 4) ||
+      (basePersona.adpNoise >= 1.0 && avgAdpVal >= 2.5 && skillOrOnesie.length >= 3) ||
+      (basePersona.adpNoise <= 0.6 && avgAdpVal <= -6 && skillOrOnesie.length >= 3));
+
+  return {
+    ...basePersona,
+    adpNoise: Math.round(lerp(basePersona.adpNoise, obsNoise) * 100) / 100,
+    rbEarlyBias: Math.round(lerp(basePersona.rbEarlyBias, obsRbBias) * 10) / 10,
+    wrEarlyBias: Math.round(lerp(basePersona.wrEarlyBias, obsWrBias) * 10) / 10,
+    qbTargetRd,
+    teTargetRd,
+    qbDraftCount,
+    teDraftCount,
+    liveTag,
+    isAdapted,
+    shifted,
+  };
+}
+
+/**
  * Generates noisy ADP lookup for a single persona in one simulation/survival draw.
  */
 export function buildPersonaNoisyAdp(persona, players, rng = Math.random) {

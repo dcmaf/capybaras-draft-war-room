@@ -4,7 +4,7 @@
  * using their real 2026 personas (rivalPersonas.js) to estimate Snipe Risk %.
  */
 
-import { RIVAL_PERSONAS, MY_TEAM_NAME, buildPersonaNoisyAdp, chooseRivalPick } from "./rivalPersonas.js";
+import { RIVAL_PERSONAS, MY_TEAM_NAME, adaptRivalPersona, buildPersonaNoisyAdp, chooseRivalPick } from "./rivalPersonas.js";
 import { getPickMeta } from "./strategyEngine.js";
 
 /**
@@ -35,6 +35,7 @@ export function computeSnipeRisks({
   availablePlayers,
   draftOrder,
   rostersByTeam,
+  pickHistory = [],
   currentOverall,
   mySlot,
   iterations = 120,
@@ -42,11 +43,25 @@ export function computeSnipeRisks({
   const { upcoming, myNextOverall } = getUpcomingRivalsUntilNextTurn(currentOverall, draftOrder, mySlot);
   const result = new Map();
 
+  // Pre-compute live Bayesian-adapted personas for each rival based on their actual picks so far
+  const currentRound = getPickMeta(currentOverall).round;
+  const picksByTeam = new Map();
+  for (const h of pickHistory) {
+    if (!picksByTeam.has(h.teamName)) picksByTeam.set(h.teamName, []);
+    picksByTeam.get(h.teamName).push(h);
+  }
+  const adaptedPersonas = new Map();
+  for (const tn of draftOrder) {
+    if (tn === MY_TEAM_NAME) continue;
+    const base = RIVAL_PERSONAS[tn] || Object.values(RIVAL_PERSONAS)[0];
+    adaptedPersonas.set(tn, adaptRivalPersona(base, picksByTeam.get(tn) || [], currentRound));
+  }
+
   if (upcoming.length === 0 || myNextOverall === null) {
     for (const item of topCandidates) {
       result.set(item.player.id, { snipePct: 0, survivalPct: 100, topThreat: null, picksBetween: 0 });
     }
-    return { snipeMap: result, upcoming, myNextOverall };
+    return { snipeMap: result, upcoming, myNextOverall, adaptedPersonas };
   }
 
   // Only simulate over the top 45 available players to keep runtime < 10ms
@@ -75,7 +90,7 @@ export function computeSnipeRisks({
     for (const step of upcoming) {
       const tn = step.teamName;
       if (tn === MY_TEAM_NAME) continue;
-      const persona = RIVAL_PERSONAS[tn] || Object.values(RIVAL_PERSONAS)[0];
+      const persona = adaptedPersonas.get(tn) || RIVAL_PERSONAS[tn] || Object.values(RIVAL_PERSONAS)[0];
       if (!tempRosters.has(tn)) {
         tempRosters.set(tn, [...(rostersByTeam[tn] || [])]);
       }
@@ -130,5 +145,5 @@ export function computeSnipeRisks({
     });
   }
 
-  return { snipeMap: result, upcoming, myNextOverall };
+  return { snipeMap: result, upcoming, myNextOverall, adaptedPersonas };
 }
