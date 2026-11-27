@@ -1243,38 +1243,45 @@ function closeModal(id) {
   $(id)?.classList.remove("open");
 }
 
-function openOrderModal() {
-  const sess = activeSession();
+function renderOrderModalInputs(currentOrder) {
   const container = $("orderInputs");
-  container.innerHTML = sess.draftOrder
+  container.innerHTML = currentOrder
     .map((teamName, idx) => {
-      const opts = ALL_TEAM_NAMES.map(
-        (t) => `<option value="${escapeHtml(t)}" ${t === teamName ? "selected" : ""}>${escapeHtml(t)}</option>`
-      ).join("");
+      const opts = currentOrder
+        .map(
+          (t, optIdx) =>
+            `<option value="${escapeHtml(t)}" ${t === teamName ? "selected" : ""}>${optIdx + 1}. ${escapeHtml(t)}</option>`
+        )
+        .join("");
       return `
-        <label style="display:flex; flex-direction:column; gap:3px; font-size:12px;">
-          <strong>Slot 1.0${idx + 1}</strong>
-          <select class="search-input order-slot-select" data-slot="${idx}" data-prev="${escapeHtml(teamName)}">${opts}</select>
+        <label style="display:flex; align-items:center; gap:8px; font-size:12px;">
+          <strong style="width:58px; flex-shrink:0;">Slot 1.0${idx + 1}</strong>
+          <select class="search-input order-slot-select" data-slot="${idx}" data-prev="${escapeHtml(teamName)}" style="padding:6px 8px;">${opts}</select>
         </label>
       `;
     })
     .join("");
 
-  // Auto-swap with the team previously holding the selected value so no team can appear twice
+  // Auto-swap with the team previously holding the selected value and keep dropdown options in current draft order
   const selects = [...container.querySelectorAll(".order-slot-select")];
-  selects.forEach((sel) => {
+  selects.forEach((sel, idx) => {
     sel.addEventListener("change", () => {
       const prevVal = sel.dataset.prev;
       const newVal = sel.value;
-      const other = selects.find((s) => s !== sel && s.value === newVal);
-      if (other && prevVal) {
-        other.value = prevVal;
-        other.dataset.prev = prevVal;
+      const nextOrder = selects.map((s) => s.dataset.prev);
+      const otherIdx = nextOrder.indexOf(newVal);
+      nextOrder[idx] = newVal;
+      if (otherIdx >= 0 && otherIdx !== idx && prevVal) {
+        nextOrder[otherIdx] = prevVal;
       }
-      sel.dataset.prev = newVal;
+      renderOrderModalInputs(nextOrder);
     });
   });
+}
 
+function openOrderModal() {
+  const sess = activeSession();
+  renderOrderModalInputs([...sess.draftOrder]);
   openModal("orderModal");
 }
 
@@ -1619,18 +1626,10 @@ function wireEvents() {
       const j = Math.floor(Math.random() * (i + 1));
       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
     }
-    const selects = [...document.querySelectorAll(".order-slot-select")];
-    selects.forEach((sel, idx) => {
-      sel.value = shuffled[idx];
-      sel.dataset.prev = shuffled[idx];
-    });
+    renderOrderModalInputs(shuffled);
   });
   $("btnReset2026Order").addEventListener("click", () => {
-    const selects = [...document.querySelectorAll(".order-slot-select")];
-    selects.forEach((sel, idx) => {
-      sel.value = DEFAULT_2026_ORDER[idx];
-      sel.dataset.prev = DEFAULT_2026_ORDER[idx];
-    });
+    renderOrderModalInputs([...DEFAULT_2026_ORDER]);
   });
   $("btnSaveOrder").addEventListener("click", applyOrderFromModal);
 
