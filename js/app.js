@@ -659,12 +659,40 @@ function renderAll() {
   if (!state.players.length) return;
   recomputeBoard();
   renderTopbar();
+  renderTicker();
   renderBoard();
   renderMyRoster();
   renderRivalsPanel();
   if (state.selectedPlayerId) {
     renderRationaleDrawer(state.selectedPlayerId);
   }
+}
+
+function renderTicker() {
+  const track = $("tickerTrack");
+  if (!track) return;
+  const sess = activeSession();
+  if (!sess.pickHistory.length) {
+    track.innerHTML = `<span class="player-meta">Waiting for pick 1.01...</span>`;
+    return;
+  }
+  const recent = sess.pickHistory.slice(-12).reverse();
+  track.innerHTML = recent
+    .map((h, idx) => {
+      const isMe = h.teamName === MY_TEAM_NAME;
+      const shortTeam = isMe ? "Capybaras" : RIVAL_PERSONAS[h.teamName]?.shortName || h.teamName;
+      const cls = isMe ? "ticker-pill is-me" : idx === 0 ? "ticker-pill latest" : "ticker-pill";
+      return `
+        <span class="${cls}">
+          <span class="player-meta">${h.round}.${String(h.pickInRound).padStart(2, "0")}</span>
+          <span class="pos-badge ${posBadgeClass(h.player.position)}">${escapeHtml(h.player.position)}</span>
+          <strong>${escapeHtml(h.player.name)}</strong>
+          <span class="player-meta">· ${escapeHtml(shortTeam)}</span>
+        </span>
+      `;
+    })
+    .join("");
+  track.scrollLeft = 0;
 }
 
 function renderTopbar() {
