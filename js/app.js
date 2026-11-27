@@ -75,6 +75,7 @@ const state = {
     warnPlayedForPick: null,
     onClockPlayedForPick: null,
     onDeckPlayedForPick: null,
+    timerPickOverall: null,
     rivalTimeoutId: null,
     clockIntervalId: null,
   },
@@ -269,6 +270,7 @@ function recordPick(player, { forceTeamName = null, silent = false } = {}) {
   } else {
     // Reset timer for next turn in Sim Mode
     state.sim.remainingSec = state.sim.clockSec;
+    state.sim.timerPickOverall = null;
     state.sim.warnPlayedForPick = null;
   }
 
@@ -370,6 +372,7 @@ function initSimMock({ resetOrder = true } = {}) {
   state.sim.warnPlayedForPick = null;
   state.sim.onClockPlayedForPick = null;
   state.sim.onDeckPlayedForPick = null;
+  state.sim.timerPickOverall = null;
 
   if (resetOrder) {
     const slotChoice = $("simSlotSelect").value;
@@ -461,7 +464,10 @@ function scheduleNextSimStep() {
       playOnClockChime();
     }
     if (state.sim.clockSec > 0) {
-      state.sim.remainingSec = state.sim.clockSec;
+      if (state.sim.timerPickOverall !== cur.overall) {
+        state.sim.remainingSec = state.sim.clockSec;
+        state.sim.timerPickOverall = cur.overall;
+      }
       renderTopbar();
       state.sim.clockIntervalId = setInterval(() => {
         if (!state.sim.running || state.mode !== "sim") return;
@@ -530,6 +536,7 @@ function rewindToMyPreviousTurn() {
     if (popped.teamName === MY_TEAM_NAME) break;
   }
   state.sim.remainingSec = state.sim.clockSec;
+  state.sim.timerPickOverall = null;
   renderAll();
 }
 
@@ -618,6 +625,19 @@ function recomputeBoard() {
     mySlot,
     teamCount: TEAM_COUNT,
   });
+
+  const skipSnipe =
+    state.mode === "sim" &&
+    state.sim.running &&
+    state.sim.pace === "instant" &&
+    cur.teamName !== MY_TEAM_NAME;
+
+  if (skipSnipe) {
+    state.lastRanking = ranking;
+    state.lastSnipeMap = new Map();
+    state.lastUpcoming = [];
+    return;
+  }
 
   const top18 = ranking.ranked.slice(0, 18);
   const { snipeMap, upcoming } = computeSnipeRisks({
@@ -1250,7 +1270,7 @@ async function openQrModal() {
     } else {
       qrBox.innerHTML = `<span style="color:#000;">QR library offline — copy link below</span>`;
     }
-    linkTxt.innerHTML = `<a href="${pairUrl}" target="_blank" style="color:var(--blue);">${escapeHtml(pairUrl)}</a>`;
+    linkTxt.innerHTML = `<a href="${escapeHtml(pairUrl)}" target="_blank" style="color:var(--blue);">${escapeHtml(pairUrl)}</a>`;
     statusEl.style.color = "var(--accent)";
     statusEl.textContent =
       state.syncStatus.phonePeersCount > 0
@@ -1456,10 +1476,13 @@ function wireEvents() {
   });
   $("quickSearch").addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
+      if (state.mode === "sim" && getCurrentPickMeta(state.sim).teamName !== MY_TEAM_NAME) {
+        return;
+      }
       const top = getFilteredRankedItems()[0];
       if (!top) return;
       e.preventDefault();
-      if (e.shiftKey) {
+      if (e.shiftKey || state.mode === "sim") {
         recordPick(top.player, { forceTeamName: MY_TEAM_NAME });
       } else {
         recordPick(top.player);
@@ -1567,6 +1590,19 @@ function wireEvents() {
     $("geminiKeyInput").value = "";
     closeModal("settingsModal");
     if (state.selectedPlayerId) renderRationaleDrawer(state.selectedPlayerId);
+  });
+  $("btnResetLiveDraft").addEventListener("click", () => {
+    if (!confirm("Reset all Live Draft picks and clear saved board state?")) return;
+    state.live.pickHistory = [];
+    try {
+      localStorage.removeItem(LIVE_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    liveSync?.broadcastState(serializeLiveState());
+    closeModal("settingsModal");
+    closeDrawer();
+    renderAll();
   });
 
   // Mobile Tab Switcher

@@ -66,10 +66,13 @@ export async function askGeminiTiebreaker({ apiKey, selectedItem, compareItem, r
     "Give a crisp, decisive 3-bullet verdict in under 90 words: (1) Who to draft RIGHT NOW, (2) Ceiling/fit rationale, (3) Risk or bye/snipe warning.",
   ].join("\n");
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
   const resp = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": apiKey,
+    },
     body: JSON.stringify({
       contents: [{ parts: [{ text: prompt }] }],
       generationConfig: { temperature: 0.3, maxOutputTokens: 250 },

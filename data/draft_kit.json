@@ -1,6 +1,6 @@
 {
   "season": 2026,
-  "generatedAt": "2026-11-26T13:41:02.948146",
+  "generatedAt": "2026-11-27T07:02:31.369094",
   "leagueName": "Cousins and Peeps",
   "myTeamName": "Cascavel Capybaras",
   "teamCount": 8,
@@ -260,7 +260,7 @@
         "rushShare": null,
         "targetShare": null
       },
-      "blurb": "Boris Chen Tier 5 RB. Round 1\u20132 foundational anchor. Usage profile: 67% snaps. \u26a0\ufe0f Late Week 13 bye (playoff bubble week).",
+      "blurb": "Boris Chen Tier 5 RB. Round 1\u20132 foundational anchor. Usage profile: 67% snaps. Week 13 bye.",
       "actuals2026": {
         "totalPts": 156.6,
         "ppg": 14.2,
@@ -377,7 +377,7 @@
         "rushShare": null,
         "targetShare": null
       },
-      "blurb": "Boris Chen Tier 4 RB. Round 1\u20132 foundational anchor. Usage profile: 50% snaps. \u26a0\ufe0f Late Week 13 bye (playoff bubble week).",
+      "blurb": "Boris Chen Tier 4 RB. Round 1\u20132 foundational anchor. Usage profile: 50% snaps. Week 13 bye.",
       "actuals2026": {
         "totalPts": 169.9,
         "ppg": 15.4,
@@ -416,7 +416,7 @@
         "rushShare": null,
         "targetShare": null
       },
-      "blurb": "Boris Chen Tier 1 WR. Round 1\u20132 foundational anchor. Usage profile: 86% snaps. \u26a0\ufe0f Late Week 14 bye (playoff bubble week).",
+      "blurb": "Boris Chen Tier 1 WR. Round 1\u20132 foundational anchor. Usage profile: 86% snaps. Week 14 bye.",
       "actuals2026": {
         "totalPts": 208.2,
         "ppg": 18.9,
@@ -806,7 +806,7 @@
         "rushShare": null,
         "targetShare": null
       },
-      "blurb": "Boris Chen Tier 2 WR. Core early-round starter. Usage profile: 74% snaps. \u26a0\ufe0f Late Week 14 bye (playoff bubble week).",
+      "blurb": "Boris Chen Tier 2 WR. Core early-round starter. Usage profile: 74% snaps. Week 14 bye.",
       "actuals2026": {
         "totalPts": 143.1,
         "ppg": 14.3,
@@ -884,7 +884,7 @@
         "rushShare": null,
         "targetShare": null
       },
-      "blurb": "Boris Chen Tier 5 RB. Core early-round starter. Usage profile: 65% snaps. \u26a0\ufe0f Late Week 13 bye (playoff bubble week).",
+      "blurb": "Boris Chen Tier 5 RB. Core early-round starter. Usage profile: 65% snaps. Week 13 bye.",
       "actuals2026": {
         "totalPts": 152.1,
         "ppg": 13.8,
@@ -962,7 +962,7 @@
         "rushShare": null,
         "targetShare": null
       },
-      "blurb": "Boris Chen Tier 2 RB. Core early-round starter. Usage profile: 70% snaps. \u26a0\ufe0f Late Week 14 bye (playoff bubble week).",
+      "blurb": "Boris Chen Tier 2 RB. Core early-round starter. Usage profile: 70% snaps. Week 14 bye.",
       "actuals2026": {
         "totalPts": 177.4,
         "ppg": 16.1,
@@ -1001,7 +1001,7 @@
         "rushShare": null,
         "targetShare": null
       },
-      "blurb": "Boris Chen Tier 3 WR. Core early-round starter. Usage profile: 81% snaps. \u26a0\ufe0f Late Week 13 bye (playoff bubble week).",
+      "blurb": "Boris Chen Tier 3 WR. Core early-round starter. Usage profile: 81% snaps. Week 13 bye.",
       "actuals2026": {
         "totalPts": 126.8,
         "ppg": 14.1,
@@ -1040,7 +1040,7 @@
         "rushShare": null,
         "targetShare": null
       },
-      "blurb": "Boris Chen Tier 4 RB. Core early-round starter. Usage profile: 55% snaps. \u26a0\ufe0f Late Week 13 bye (playoff bubble week).",
+      "blurb": "Boris Chen Tier 4 RB. Core early-round starter. Usage profile: 55% snaps. Week 13 bye.",
       "actuals2026": {
         "totalPts": 78.0,
         "ppg": 13.0,
@@ -1196,7 +1196,7 @@
         "rushShare": null,
         "targetShare": null
       },
-      "blurb": "Boris Chen Tier 4 WR. Core early-round starter. Usage profile: 88% snaps. \u26a0\ufe0f Late Week 13 bye (playoff bubble week).",
+      "blurb": "Boris Chen Tier 4 WR. Core early-round starter. Usage profile: 88% snaps. Week 13 bye.",
       "actuals2026": {
         "totalPts": 109.7,
         "ppg": 11.0,
@@ -1540,7 +1540,7 @@
       "adpStdev": 3.4,
       "bcTier": 4,
       "flexTier": 5,
-      "fpRank": "WR24",
+      "fpRank": "WR25",
       "fpRosRank": "WR21",
       "usage": {
         "snapPct": 80.8,
@@ -1625,7 +1625,7 @@
         "rushShare": null,
         "targetShare": null
       },
-      "blurb": "Boris Chen Tier 1 TE. Core early-round starter. Usage profile: 68% snaps. \u26a0\ufe0f Late Week 13 bye (playoff bubble week).",
+      "blurb": "Boris Chen Tier 1 TE. Core early-round starter. Usage profile: 68% snaps. Week 13 bye.",
       "actuals2026": {
         "totalPts": 124.8,
         "ppg": 15.6,
@@ -1664,7 +1664,7 @@
         "rushShare": null,
         "targetShare": null
       },
-      "blurb": "Boris Chen Tier 1 TE. Core early-round starter. Usage profile: 86% snaps. \u26a0\ufe0f Late Week 14 bye (playoff bubble week).",
+      "blurb": "Boris Chen Tier 1 TE. Core early-round starter. Usage profile: 86% snaps. Week 14 bye.",
       "actuals2026": {
         "totalPts": 142.8,
         "ppg": 13.0,
@@ -1735,7 +1735,7 @@
       "adpStdev": 4.6,
       "bcTier": null,
       "flexTier": null,
-      "fpRank": "WR25",
+      "fpRank": "WR24",
       "fpRosRank": null,
       "usage": {
         "snapPct": null,
@@ -2678,7 +2678,7 @@
         "rushShare": null,
         "targetShare": null
       },
-      "blurb": "Boris Chen Tier 2 QB. Mid-round upside / flex target. Usage profile: 100% snaps. \u26a0\ufe0f Late Week 14 bye (playoff bubble week).",
+      "blurb": "Boris Chen Tier 2 QB. Mid-round upside / flex target. Usage profile: 100% snaps. Week 14 bye.",
       "actuals2026": {
         "totalPts": 237.8,
         "ppg": 21.6,
@@ -2951,7 +2951,7 @@
         "rushShare": null,
         "targetShare": null
       },
-      "blurb": "Boris Chen Tier 4 TE. Mid-round upside / flex target. Usage profile: 79% snaps. \u26a0\ufe0f Late Week 13 bye (playoff bubble week).",
+      "blurb": "Boris Chen Tier 4 TE. Mid-round upside / flex target. Usage profile: 79% snaps. Week 13 bye.",
       "actuals2026": {
         "totalPts": 69.2,
         "ppg": 7.7,
@@ -3061,7 +3061,7 @@
       "adpStdev": 6.3,
       "bcTier": null,
       "flexTier": null,
-      "fpRank": "WR39",
+      "fpRank": "WR38",
       "fpRosRank": null,
       "usage": {
         "snapPct": 81.0,
@@ -3217,7 +3217,7 @@
       "adpStdev": 7.9,
       "bcTier": null,
       "flexTier": null,
-      "fpRank": "WR38",
+      "fpRank": "WR39",
       "fpRosRank": "WR71",
       "usage": {
         "snapPct": null,
@@ -3724,7 +3724,7 @@
       "adpStdev": 7.2,
       "bcTier": null,
       "flexTier": null,
-      "fpRank": "WR44",
+      "fpRank": "WR45",
       "fpRosRank": "WR51",
       "usage": {
         "snapPct": 97.0,
@@ -5447,7 +5447,7 @@
         "rushShare": null,
         "targetShare": null
       },
-      "blurb": "Boris Chen Tier 1 K. Late-round breakout / contingent stash. \u26a0\ufe0f Late Week 14 bye (playoff bubble week).",
+      "blurb": "Boris Chen Tier 1 K. Late-round breakout / contingent stash. Week 14 bye.",
       "actuals2026": {
         "totalPts": 102.0,
         "ppg": 9.3,
@@ -5791,7 +5791,7 @@
       "adpStdev": 7.5,
       "bcTier": 9,
       "flexTier": null,
-      "fpRank": "WR67",
+      "fpRank": "WR66",
       "fpRosRank": "WR40",
       "usage": {
         "snapPct": 53.2,
@@ -7046,7 +7046,7 @@
         "rushShare": null,
         "targetShare": null
       },
-      "blurb": "Late-round breakout / contingent stash. \u26a0\ufe0f Late Week 13 bye (playoff bubble week).",
+      "blurb": "Late-round breakout / contingent stash. Week 13 bye.",
       "actuals2026": {
         "totalPts": 8.0,
         "ppg": 8.0,
@@ -7514,7 +7514,7 @@
         "rushShare": null,
         "targetShare": null
       },
-      "blurb": "Late-round breakout / contingent stash. \u26a0\ufe0f Late Week 13 bye (playoff bubble week).",
+      "blurb": "Late-round breakout / contingent stash. Week 13 bye.",
       "actuals2026": {
         "totalPts": 38.0,
         "ppg": 6.3,
@@ -8170,7 +8170,7 @@
       "adpStdev": 19.6,
       "bcTier": null,
       "flexTier": null,
-      "fpRank": "RB59",
+      "fpRank": "RB60",
       "fpRosRank": "RB39",
       "usage": {
         "snapPct": 31.7,
@@ -8333,7 +8333,7 @@
         "rushShare": null,
         "targetShare": null
       },
-      "blurb": "Boris Chen Tier 7 WR. Late-round breakout / contingent stash. Usage profile: 75% snaps. \u26a0\ufe0f Late Week 13 bye (playoff bubble week).",
+      "blurb": "Boris Chen Tier 7 WR. Late-round breakout / contingent stash. Usage profile: 75% snaps. Week 13 bye.",
       "actuals2026": {
         "totalPts": 11.4,
         "ppg": 5.7,
@@ -8404,7 +8404,7 @@
       "adpStdev": 12.0,
       "bcTier": 6,
       "flexTier": 10,
-      "fpRank": "RB134",
+      "fpRank": "RB136",
       "fpRosRank": "WR39",
       "usage": {
         "snapPct": 84.2,
@@ -8482,7 +8482,7 @@
       "adpStdev": 12.0,
       "bcTier": null,
       "flexTier": null,
-      "fpRank": "RB123",
+      "fpRank": "RB122",
       "fpRosRank": "RB62",
       "usage": {
         "snapPct": 39.0,
@@ -9184,7 +9184,7 @@
       "adpStdev": 12.0,
       "bcTier": null,
       "flexTier": null,
-      "fpRank": "TE47",
+      "fpRank": "TE46",
       "fpRosRank": null,
       "usage": {
         "snapPct": null,
@@ -9340,7 +9340,7 @@
       "adpStdev": 12.0,
       "bcTier": null,
       "flexTier": null,
-      "fpRank": "RB130",
+      "fpRank": "RB129",
       "fpRosRank": null,
       "usage": {
         "snapPct": null,

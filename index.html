@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0b0f19" />
   <title>Cousins &amp; Peeps — Draft War Room</title>
   <link rel="manifest" href="./manifest.webmanifest" />
@@ -197,6 +197,14 @@
       <div style="display:flex; justify-content:flex-end; gap:6px;">
         <button class="btn btn-danger" id="btnClearGeminiKey">Clear Key</button>
         <button class="btn btn-primary" id="btnSaveGeminiKey">Save Key</button>
+      </div>
+      <hr style="border:none; border-top:1px solid var(--border); margin:4px 0;" />
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <div>
+          <strong style="font-size:12px;">Live Draft Board Storage</strong>
+          <div class="player-meta">Clear all recorded Live Mode picks &amp; reset saved browser state.</div>
+        </div>
+        <button class="btn btn-danger" id="btnResetLiveDraft">Reset Live Board</button>
       </div>
     </div>
   </div>

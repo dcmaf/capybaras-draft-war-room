@@ -266,7 +266,7 @@ export function rankBoard({
           tone: "caution",
           text: `Minor within-tier nudge only: you already have ${sameSkillBye} core skill starters on Week ${p.byeWeek} bye. Still draft BPA if a tier ahead.`,
         });
-        chips.push({ text: `W${p.byeWeek} Bye (${sameSkillBye + 1}rd)`, tone: "amber" });
+        chips.push({ text: `W${p.byeWeek} Bye (${sameSkillBye + 1}x)`, tone: "amber" });
       }
     }
 

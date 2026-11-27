@@ -40,28 +40,46 @@
 
   /**
    * Scans ESPN Pick History / Ticker nodes using resilient selector + text-pattern strategies.
+   * Collects new rows and emits them in chronological (oldest-first) order so mid-draft opens sync cleanly.
    */
   function scanPicks() {
+    const batch = [];
     // Strategy 1: Structured ESPN pick history rows
     const pickRows = document.querySelectorAll(
       '[class*="pick-history"] li, [class*="pickHistory"] li, [class*="picklist"] li, [class*="pick-message"], [data-testid*="pick-row"]'
     );
     for (const row of pickRows) {
+      const txt = (row.textContent || "").replace(/\s+/g, " ").trim();
+      const rdPkMatch = txt.match(/\b(\d{1,2})\.(\d{2})\b/);
+      const pickOrderKey = rdPkMatch ? Number(rdPkMatch[1]) * 100 + Number(rdPkMatch[2]) : null;
+
       const nameEl = row.querySelector(
         '.playerinfo__playername, [class*="playerName"], [class*="player-name"], a[href*="/player/"]'
       );
       const teamEl = row.querySelector('[class*="teamName"], [class*="team-name"], .team-abbrev');
       if (nameEl && nameEl.textContent) {
-        emitPick(nameEl.textContent, teamEl?.textContent || "");
+        batch.push({ playerName: nameEl.textContent, teamName: teamEl?.textContent || "", pickOrderKey });
         continue;
       }
 
       // Strategy 2: Text fallback ("TeamName selected Player Name, RB DET" or "1.01 Player Name")
-      const txt = (row.textContent || "").replace(/\s+/g, " ").trim();
       const selMatch = txt.match(/^(.+?)\s+(?:selected|drafted)\s+([A-Za-z0-9.'\-\s/]+?)(?:,|\s+\(|\s+-|$)/i);
       if (selMatch) {
-        emitPick(selMatch[2], selMatch[1]);
+        batch.push({ playerName: selMatch[2], teamName: selMatch[1], pickOrderKey });
       }
+    }
+
+    if (batch.length > 1) {
+      const allNumbered = batch.every((b) => b.pickOrderKey !== null);
+      if (allNumbered) {
+        batch.sort((a, b) => a.pickOrderKey - b.pickOrderKey);
+      } else {
+        // ESPN pick-history lists render newest-at-top by default
+        batch.reverse();
+      }
+    }
+    for (const item of batch) {
+      emitPick(item.playerName, item.teamName);
     }
 
     // Strategy 3: ESPN "Last Pick" banner / toast notification
