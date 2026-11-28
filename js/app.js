@@ -11,7 +11,7 @@ import {
   buildPersonaNoisyAdp,
   chooseRivalPick,
 } from "./engine/rivalPersonas.js";
-import { getPickMeta, rankBoard } from "./engine/strategyEngine.js";
+import { DEFAULT_MY_STRATEGY, getPickMeta, rankBoard } from "./engine/strategyEngine.js";
 import { computeSnipeRisks } from "./engine/survivalModel.js";
 import {
   getSavedGeminiKey,
@@ -31,6 +31,8 @@ import {
 
 const LIVE_STORAGE_KEY = "capybara_live_draft_state_v1";
 const THEME_STORAGE_KEY = "capybara_theme_v1";
+const MY_STRATEGY_STORAGE_KEY = "capybara_my_strategy_v1";
+const RIVAL_STRATEGY_STORAGE_KEY = "capybara_rival_strategies_v1";
 const TOTAL_PICKS = 128; // 8 teams x 16 rounds
 const TEAM_COUNT = 8;
 
@@ -58,6 +60,11 @@ const state = {
   searchQuery: "",
   selectedPlayerId: null,
   activeMobileTab: "board",
+  activeStrategyTab: "my",
+
+  // Configurable strategies (persisted in localStorage)
+  myStrategy: { ...DEFAULT_MY_STRATEGY },
+  rivalOverrides: {}, // { [teamName]: partial persona fields }
 
   // Separate draft sessions for Live and Sim so training never wipes live draft picks
   live: {
@@ -203,6 +210,34 @@ function hydrateLiveState(snapshot) {
       });
     }
     state.live.pickHistory = restored;
+  }
+}
+
+function getEffectiveRivalPersonas() {
+  const merged = {};
+  for (const [tn, base] of Object.entries(RIVAL_PERSONAS)) {
+    merged[tn] = { ...base, ...(state.rivalOverrides[tn] || {}) };
+  }
+  return merged;
+}
+
+function loadStrategiesLocal() {
+  try {
+    const myRaw = localStorage.getItem(MY_STRATEGY_STORAGE_KEY);
+    if (myRaw) state.myStrategy = { ...DEFAULT_MY_STRATEGY, ...JSON.parse(myRaw) };
+    const rivRaw = localStorage.getItem(RIVAL_STRATEGY_STORAGE_KEY);
+    if (rivRaw) state.rivalOverrides = JSON.parse(rivRaw) || {};
+  } catch {
+    // ignore malformed local strategy state
+  }
+}
+
+function saveStrategiesLocal() {
+  try {
+    localStorage.setItem(MY_STRATEGY_STORAGE_KEY, JSON.stringify(state.myStrategy));
+    localStorage.setItem(RIVAL_STRATEGY_STORAGE_KEY, JSON.stringify(state.rivalOverrides));
+  } catch {
+    // ignore storage quota errors
   }
 }
 
@@ -395,10 +430,11 @@ function initSimMock({ resetOrder = true } = {}) {
   }
 
   // Build consistent per-mock noisy ADP boards for all 7 rival personas
+  const effPersonas = getEffectiveRivalPersonas();
   state.sim.noisyAdpByTeam = new Map();
   for (const tn of state.sim.draftOrder) {
     if (tn === MY_TEAM_NAME) continue;
-    const persona = RIVAL_PERSONAS[tn];
+    const persona = effPersonas[tn];
     if (persona) {
       state.sim.noisyAdpByTeam.set(tn, buildPersonaNoisyAdp(persona, state.players));
     }
@@ -512,7 +548,8 @@ function executeRivalSimPick() {
   if (!avail.length) return;
 
   const rosters = getRostersByTeam(state.sim);
-  const persona = RIVAL_PERSONAS[cur.teamName] || Object.values(RIVAL_PERSONAS)[0];
+  const effPersonas = getEffectiveRivalPersonas();
+  const persona = effPersonas[cur.teamName] || Object.values(effPersonas)[0];
   const noisyMap = state.sim.noisyAdpByTeam.get(cur.teamName);
   const pick = chooseRivalPick(
     persona,
@@ -553,6 +590,7 @@ function autoFinishAndGradeSim() {
     if (!avail.length) break;
 
     const rosters = getRostersByTeam(state.sim);
+    const effPersonas = getEffectiveRivalPersonas();
     let pick = null;
     if (cur.teamName === MY_TEAM_NAME) {
       const res = rankBoard({
@@ -562,10 +600,11 @@ function autoFinishAndGradeSim() {
         overallPick: cur.overall,
         mySlot,
         teamCount: TEAM_COUNT,
+        strategyConfig: state.myStrategy,
       });
       pick = res.ranked[0]?.player || avail[0];
     } else {
-      const persona = RIVAL_PERSONAS[cur.teamName] || Object.values(RIVAL_PERSONAS)[0];
+      const persona = effPersonas[cur.teamName] || Object.values(effPersonas)[0];
       const noisyMap = state.sim.noisyAdpByTeam.get(cur.teamName);
       pick = chooseRivalPick(
         persona,
@@ -625,6 +664,7 @@ function recomputeBoard() {
     overallPick: Math.min(cur.overall, TOTAL_PICKS),
     mySlot,
     teamCount: TEAM_COUNT,
+    strategyConfig: state.myStrategy,
   });
 
   const skipSnipe =
@@ -647,6 +687,8 @@ function recomputeBoard() {
     draftOrder: sess.draftOrder,
     rostersByTeam: rosters,
     pickHistory: sess.pickHistory,
+    rivalPersonasMap: getEffectiveRivalPersonas(),
+    enableAdaptation: state.myStrategy.enableBayesianAdaptation,
     currentOverall: Math.min(cur.overall, TOTAL_PICKS),
     mySlot,
     iterations: 120,
@@ -1279,6 +1321,179 @@ function renderOrderModalInputs(currentOrder) {
   });
 }
 
+function openStrategyModal() {
+  renderStrategyModalBody();
+  setStrategyModalTab(state.activeStrategyTab);
+  openModal("strategyModal");
+}
+
+function setStrategyModalTab(tab) {
+  state.activeStrategyTab = tab;
+  for (const b of $("strategyTabs").querySelectorAll("button[data-stab]")) {
+    b.classList.toggle("btn-active", b.dataset.stab === tab);
+  }
+  $("strategyTabMy").classList.toggle("hidden", tab !== "my");
+  $("strategyTabRivals").classList.toggle("hidden", tab !== "rivals");
+}
+
+function renderStrategyModalBody() {
+  const cfg = state.myStrategy;
+  $("strategyTabMy").innerHTML = `
+    <div class="strat-section">
+      <strong style="font-size:12px;">Core Build &amp; Positional Structure</strong>
+      <div class="strat-grid-2">
+        <div class="strat-field">
+          <label for="cfgEarlyBuild">Early-Round Build</label>
+          <select id="cfgEarlyBuild">
+            <option value="adaptive" ${cfg.earlyBuild === "adaptive" ? "selected" : ""}>Adaptive (Hero RB 1.01–1.05 / WR-WR 1.06–1.08)</option>
+            <option value="hero_rb" ${cfg.earlyBuild === "hero_rb" ? "selected" : ""}>Hero RB (Force RB1 Rd 1)</option>
+            <option value="wr_wr" ${cfg.earlyBuild === "wr_wr" ? "selected" : ""}>WR-WR / Zero-RB (Hammer WRs Early)</option>
+            <option value="bpa" ${cfg.earlyBuild === "bpa" ? "selected" : ""}>Pure BPA (ADP / Tiers Only)</option>
+          </select>
+        </div>
+        <div class="strat-field">
+          <label for="cfgOnesieMode">Onesie (QB / TE) Strategy</label>
+          <select id="cfgOnesieMode">
+            <option value="bimodal" ${cfg.onesieMode === "bimodal" ? "selected" : ""}>Bimodal (Tier-1 Early or Punt Rd 10+)</option>
+            <option value="punt" ${cfg.onesieMode === "punt" ? "selected" : ""}>Punt Only (Always Wait Rd 10+)</option>
+            <option value="aggressive" ${cfg.onesieMode === "aggressive" ? "selected" : ""}>Aggressive Early (Target Elite QB/TE)</option>
+          </select>
+        </div>
+        <div class="strat-field">
+          <label for="cfgWrRd5">WR Target by Rd 5</label>
+          <input type="number" id="cfgWrRd5" min="1" max="4" value="${cfg.wrTargetRd5}" />
+        </div>
+        <div class="strat-field">
+          <label for="cfgWrRd7">WR Target by Rd 7</label>
+          <input type="number" id="cfgWrRd7" min="2" max="5" value="${cfg.wrTargetRd7}" />
+        </div>
+      </div>
+    </div>
+
+    <div class="strat-section">
+      <strong style="font-size:12px;">Playbook Rules &amp; Signal Modifiers</strong>
+      <label class="strat-check"><input type="checkbox" id="cfgAvoidRbWr" ${cfg.avoidRbWrStack ? "checked" : ""} /> Avoid same-team RB+WR stacks in Rounds 1–7</label>
+      <label class="strat-check"><input type="checkbox" id="cfgQbStack" ${cfg.qbStackException ? "checked" : ""} /> Rd 8–9 Fallen-Elite QB+WR Stack Exception</label>
+      <label class="strat-check"><input type="checkbox" id="cfgHoard" ${cfg.hoardContingency ? "checked" : ""} /> Rd 13–14 Hoarding Contingency (Backup QB/TE if ≥12 drafted)</label>
+      <label class="strat-check"><input type="checkbox" id="cfgSteepAdp" ${cfg.steepAdpBoost ? "checked" : ""} /> Steep ADP Discount Boost (≥2 rounds past FFC ADP in Rds 7–14)</label>
+      <label class="strat-check"><input type="checkbox" id="cfgTierCliff" ${cfg.tierCliffBoost ? "checked" : ""} /> Boris Chen Tier Cliff Boost (1–2 left in Tier 1–5)</label>
+      <label class="strat-check"><input type="checkbox" id="cfgByeTie" ${cfg.lightByeTiebreaker ? "checked" : ""} /> Light Uniform Bye-Week Tiebreaker (All weeks; QB+WR exempt)</label>
+      <label class="strat-check"><input type="checkbox" id="cfgPuntKDst" ${cfg.puntKDst ? "checked" : ""} /> Punt D/ST (Rd 15) &amp; Kicker (Rd 16)</label>
+      <label class="strat-check"><input type="checkbox" id="cfgBayesian" ${cfg.enableBayesianAdaptation ? "checked" : ""} /> Enable Live Bayesian Rival Strategy Adaptation</label>
+    </div>
+  `;
+
+  const effPersonas = getEffectiveRivalPersonas();
+  const rivalOrder = activeSession().draftOrder.filter((t) => t !== MY_TEAM_NAME);
+  const rivalHtml = rivalOrder
+    .map((tn, idx) => {
+      const p = effPersonas[tn];
+      const adapted = state.lastAdaptedPersonas.get(tn);
+      const liveBadge = adapted?.isAdapted
+        ? `<span class="chip ${adapted.shifted ? "chip-amber" : "chip-blue"}">${escapeHtml(adapted.liveTag)}</span>`
+        : `<span class="player-meta">${escapeHtml(p.archetype)}</span>`;
+      return `
+        <details class="strat-section rival-card" data-rival-team="${escapeHtml(tn)}" ${idx === 0 ? "open" : ""}>
+          <summary>
+            <span>${escapeHtml(tn)}</span>
+            <span>${liveBadge}</span>
+          </summary>
+          <div class="player-meta" style="margin-top:4px;">${escapeHtml(p.note || "")}</div>
+          <div class="strat-grid-3" style="margin-top:6px;">
+            <div class="strat-field">
+              <span>ADP Noise (0.3–1.6)</span>
+              <input type="number" step="0.05" min="0.2" max="2.0" data-rfield="adpNoise" value="${p.adpNoise}" />
+            </div>
+            <div class="strat-field">
+              <span>Early RB Bias (-6..+4)</span>
+              <input type="number" step="0.5" min="-8" max="6" data-rfield="rbEarlyBias" value="${p.rbEarlyBias}" />
+            </div>
+            <div class="strat-field">
+              <span>Early WR Bias (-6..+4)</span>
+              <input type="number" step="0.5" min="-8" max="6" data-rfield="wrEarlyBias" value="${p.wrEarlyBias}" />
+            </div>
+            <div class="strat-field">
+              <span>QB Target Rd</span>
+              <input type="number" min="2" max="14" data-rfield="qbTargetRd" value="${p.qbTargetRd}" />
+            </div>
+            <div class="strat-field">
+              <span>Max QBs</span>
+              <input type="number" min="1" max="4" data-rfield="qbDraftCount" value="${p.qbDraftCount}" />
+            </div>
+            <div class="strat-field">
+              <span>TE Target Rd</span>
+              <input type="number" min="2" max="14" data-rfield="teTargetRd" value="${p.teTargetRd}" />
+            </div>
+            <div class="strat-field">
+              <span>Max TEs</span>
+              <input type="number" min="1" max="3" data-rfield="teDraftCount" value="${p.teDraftCount}" />
+            </div>
+            <div class="strat-field">
+              <span>D/ST Target Rd</span>
+              <input type="number" min="6" max="16" data-rfield="dstRd" value="${p.dstRd}" />
+            </div>
+            <div class="strat-field">
+              <span>K Target Rd</span>
+              <input type="number" min="7" max="16" data-rfield="kRd" value="${p.kRd}" />
+            </div>
+          </div>
+        </details>
+      `;
+    })
+    .join("");
+
+  $("strategyTabRivals").innerHTML = `
+    <div class="player-meta">
+      Customize each rival's baseline tendencies (lower RB/WR bias = reaches earlier for that position; higher ADP Noise = reaches more off consensus). Applies to both Live Snipe Risk % and Sim Mode AI.
+    </div>
+    ${rivalHtml}
+  `;
+}
+
+function saveStrategiesFromModal() {
+  state.myStrategy = {
+    earlyBuild: $("cfgEarlyBuild").value,
+    onesieMode: $("cfgOnesieMode").value,
+    wrTargetRd5: Math.max(1, Math.min(4, Number($("cfgWrRd5").value) || 2)),
+    wrTargetRd7: Math.max(2, Math.min(5, Number($("cfgWrRd7").value) || 3)),
+    avoidRbWrStack: $("cfgAvoidRbWr").checked,
+    qbStackException: $("cfgQbStack").checked,
+    hoardContingency: $("cfgHoard").checked,
+    steepAdpBoost: $("cfgSteepAdp").checked,
+    tierCliffBoost: $("cfgTierCliff").checked,
+    lightByeTiebreaker: $("cfgByeTie").checked,
+    puntKDst: $("cfgPuntKDst").checked,
+    enableBayesianAdaptation: $("cfgBayesian").checked,
+  };
+
+  const nextOverrides = {};
+  document.querySelectorAll(".rival-card[data-rival-team]").forEach((card) => {
+    const tn = card.dataset.rivalTeam;
+    const ov = {};
+    card.querySelectorAll("[data-rfield]").forEach((inp) => {
+      const k = inp.dataset.rfield;
+      const val = Number(inp.value);
+      if (!Number.isNaN(val)) ov[k] = val;
+    });
+    nextOverrides[tn] = ov;
+  });
+  state.rivalOverrides = nextOverrides;
+  saveStrategiesLocal();
+
+  // Refresh Sim Mode noisy ADP boards if active so new ADP noise takes effect immediately
+  const effPersonas = getEffectiveRivalPersonas();
+  if (state.sim.noisyAdpByTeam.size > 0) {
+    for (const tn of state.sim.draftOrder) {
+      if (tn !== MY_TEAM_NAME && effPersonas[tn]) {
+        state.sim.noisyAdpByTeam.set(tn, buildPersonaNoisyAdp(effPersonas[tn], state.players));
+      }
+    }
+  }
+
+  closeModal("strategyModal");
+  renderAll();
+}
+
 function openOrderModal() {
   const sess = activeSession();
   renderOrderModalInputs([...sess.draftOrder]);
@@ -1484,8 +1699,24 @@ function wireEvents() {
 
   // Topbar Modals & Toggles
   $("btnOrderModal").addEventListener("click", openOrderModal);
+  $("btnStrategyModal").addEventListener("click", openStrategyModal);
   $("btnPairPhone").addEventListener("click", openQrModal);
   $("btnViewFullGrid").addEventListener("click", openFullGridModal);
+
+  // Strategy Modal Events
+  $("strategyTabs").addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-stab]");
+    if (btn) setStrategyModalTab(btn.dataset.stab);
+  });
+  $("btnSaveStrategies").addEventListener("click", saveStrategiesFromModal);
+  $("btnResetStrategies").addEventListener("click", () => {
+    if (!confirm("Reset both My Strategy and all 7 Rival Strategies back to playbook defaults?")) return;
+    state.myStrategy = { ...DEFAULT_MY_STRATEGY };
+    state.rivalOverrides = {};
+    saveStrategiesLocal();
+    renderStrategyModalBody();
+    renderAll();
+  });
 
   $("btnSettings").addEventListener("click", () => {
     $("geminiKeyInput").value = getSavedGeminiKey();
@@ -1702,8 +1933,9 @@ async function boot() {
     return;
   }
 
-  // Restore any saved Live picks from localStorage
+  // Restore any saved Live picks & custom strategies from localStorage
   loadLiveStateLocal();
+  loadStrategiesLocal();
 
   // Initialize Live Sync Manager (Chrome Extension + BroadcastChannel + PeerJS Phone Mirror)
   liveSync = new LiveSyncManager({

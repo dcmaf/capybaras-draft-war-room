@@ -13,6 +13,21 @@
 
 import { POS_MAX } from "./rivalPersonas.js";
 
+export const DEFAULT_MY_STRATEGY = {
+  earlyBuild: "adaptive", // "adaptive" | "hero_rb" | "wr_wr" | "bpa"
+  wrTargetRd5: 2,
+  wrTargetRd7: 3,
+  onesieMode: "bimodal", // "bimodal" | "punt" | "aggressive"
+  avoidRbWrStack: true,
+  qbStackException: true,
+  hoardContingency: true,
+  steepAdpBoost: true,
+  tierCliffBoost: true,
+  lightByeTiebreaker: true,
+  puntKDst: true,
+  enableBayesianAdaptation: true,
+};
+
 /**
  * Computes snake-draft team slot (1..8) for any 1-based overall pick (1..128).
  */
@@ -33,7 +48,9 @@ export function rankBoard({
   overallPick,
   mySlot,
   teamCount = 8,
+  strategyConfig = DEFAULT_MY_STRATEGY,
 }) {
+  const cfg = { ...DEFAULT_MY_STRATEGY, ...(strategyConfig || {}) };
   const { round } = getPickMeta(overallPick, teamCount);
 
   const posCounts = { QB: 0, RB: 0, WR: 0, TE: 0, "D/ST": 0, K: 0 };
@@ -103,11 +120,11 @@ export function rankBoard({
     const chips = [];
 
     // Mandatory final-round fills
-    if (round === 15 && pos === "D/ST" && posCounts["D/ST"] === 0) {
+    if (cfg.puntKDst && round === 15 && pos === "D/ST" && posCounts["D/ST"] === 0) {
       score -= 140;
       drivers.push({ label: "Round 15 D/ST Target", delta: -140, tone: "positive", text: "Playbook rule: draft your D/ST in Round 15 after loading skill upside." });
       chips.push({ text: "Rd 15 D/ST", tone: "blue" });
-    } else if (round === 16 && pos === "K" && posCounts["K"] === 0) {
+    } else if (cfg.puntKDst && round === 16 && pos === "K" && posCounts["K"] === 0) {
       score -= 140;
       drivers.push({ label: "Round 16 Kicker Target", delta: -140, tone: "positive", text: "Playbook rule: always draft Kicker last (Round 16), targeting 50+ yd dome/high-scoring legs." });
       chips.push({ text: "Rd 16 K", tone: "blue" });
@@ -118,38 +135,41 @@ export function rankBoard({
     }
 
     // Hard suppress K/D/ST before Rd 15
-    if ((pos === "K" || pos === "D/ST") && round < 15) {
+    if (cfg.puntKDst && (pos === "K" || pos === "D/ST") && round < 15) {
       score += 120;
       drivers.push({ label: "Punt K/D/ST Until Rd 15–16", delta: +120, tone: "negative", text: "Never burn skill-player capital on K/D/ST before Round 15." });
     }
 
-    // Hero RB (1.01-1.05) vs WR-WR (1.06-1.08)
-    if (round === 1) {
-      if (mySlot <= 5 && pos === "RB") {
+    // Hero RB (1.01-1.05) vs WR-WR (1.06-1.08) vs Configured Early Build
+    const useHeroRb = cfg.earlyBuild === "hero_rb" || (cfg.earlyBuild === "adaptive" && mySlot <= 5);
+    const useWrWr = cfg.earlyBuild === "wr_wr" || (cfg.earlyBuild === "adaptive" && mySlot >= 6);
+
+    if (round === 1 && cfg.earlyBuild !== "bpa") {
+      if (useHeroRb && pos === "RB") {
         score -= 4.0;
-        drivers.push({ label: "Hero RB Anchor (Early/Mid Slot)", delta: -4.0, tone: "positive", text: `From slot 1.0${mySlot} in Half-PPR, anchoring Round 1 with an elite workhorse RB1 maximizes weekly ceiling.` });
+        drivers.push({ label: "Hero RB Anchor", delta: -4.0, tone: "positive", text: `From slot 1.0${mySlot} in Half-PPR, anchoring Round 1 with an elite workhorse RB1 maximizes weekly ceiling.` });
         chips.push({ text: "Hero RB1", tone: "emerald" });
-      } else if (mySlot >= 6 && pos === "WR") {
+      } else if (useWrWr && pos === "WR") {
         score -= 4.0;
-        drivers.push({ label: "WR-WR Wheel Build (Late Slot)", delta: -4.0, tone: "positive", text: `From slot 1.0${mySlot}, locking in elite alpha WR1s at the 1/2 turn is our highest-ROI structure.` });
+        drivers.push({ label: "WR-WR Wheel Build", delta: -4.0, tone: "positive", text: `From slot 1.0${mySlot}, locking in elite alpha WR1s early is our target structure.` });
         chips.push({ text: "WR1 Anchor", tone: "emerald" });
       }
-    } else if (round >= 2 && round <= 5) {
-      if (pos === "WR" && posCounts["WR"] < 3) {
+    } else if (round >= 2 && round <= 5 && cfg.earlyBuild !== "bpa") {
+      if (pos === "WR" && posCounts["WR"] < Math.max(1, cfg.wrTargetRd5 + 1)) {
         score -= 4.5;
-        drivers.push({ label: "WR Core Quota (Exit Rd 5 w/ 2–3 WRs)", delta: -4.5, tone: "positive", text: `Currently at ${posCounts["WR"]} WR; elite WR1/WR2s rarely hit the 8-team waiver wire.` });
+        drivers.push({ label: `WR Core Quota (Exit Rd 5 w/ ${cfg.wrTargetRd5}+ WRs)`, delta: -4.5, tone: "positive", text: `Currently at ${posCounts["WR"]} WR; elite WR1/WR2s rarely hit the 8-team waiver wire.` });
       }
-      if (pos === "RB" && posCounts["RB"] >= 1 && round <= 4) {
+      if (useHeroRb && pos === "RB" && posCounts["RB"] >= 1 && round <= 4) {
         score += 4.0;
         drivers.push({ label: "Hero RB Mid-Round Discipline", delta: +4.0, tone: "caution", text: "Already have 1 RB anchor — prefer hammering WRs or a Tier-1 onesie in Rds 2–4 to dodge the RB dead zone." });
       }
-    } else if ((round === 6 || round === 7) && pos === "WR" && posCounts["WR"] < 4) {
+    } else if ((round === 6 || round === 7) && cfg.earlyBuild !== "bpa" && pos === "WR" && posCounts["WR"] < Math.max(2, cfg.wrTargetRd7 + 1)) {
       score -= 3.5;
-      drivers.push({ label: "Rd 7 WR Target (3–4 Starting WRs)", delta: -3.5, tone: "positive", text: `Building to 3–4 starting-caliber WRs before loading late RB stashes.` });
+      drivers.push({ label: `Rd 7 WR Target (${cfg.wrTargetRd7}+ Starting WRs)`, delta: -3.5, tone: "positive", text: `Building to ${cfg.wrTargetRd7}+ starting-caliber WRs before loading late RB stashes.` });
     }
 
     // Avoid RB+WR same-team stack in Rds 1-7
-    if (round <= 7) {
+    if (cfg.avoidRbWrStack && round <= 7) {
       if ((pos === "WR" && myRbTeams.has(p.proTeam)) || (pos === "RB" && myWrTeams.has(p.proTeam))) {
         score += 8.0;
         drivers.push({ label: `Same-Team RB+WR Stack (${p.proTeam})`, delta: +8.0, tone: "negative", text: `Penalized: pairing ${p.proTeam} RB+WR caps weekly TD ceiling and adds correlated bad-game risk.` });
@@ -157,10 +177,10 @@ export function rankBoard({
       }
     }
 
-    // Bimodal Onesie Rule — TE
+    // Onesie Rule — TE
     if (pos === "TE") {
       if (posCounts["TE"] >= 1) {
-        const hoardTrigger = round >= 13 && round <= 14 && leagueDraftedPos["TE"] >= 12 && !hasSteepSkillFaller && p.byeWeek !== myTeBye && p.adp <= 125;
+        const hoardTrigger = cfg.hoardContingency && round >= 13 && round <= 14 && leagueDraftedPos["TE"] >= 12 && !hasSteepSkillFaller && p.byeWeek !== myTeBye && p.adp <= 125;
         if (hoardTrigger) {
           score -= 5.0;
           drivers.push({ label: "Rd 13–14 TE Hoarding Contingency", delta: -5.0, tone: "positive", text: `${leagueDraftedPos["TE"]} TEs already drafted — snagging a non-overlapping Top-10 TE2 before wire dries up.` });
@@ -168,6 +188,24 @@ export function rankBoard({
         } else {
           score += 75;
           drivers.push({ label: "1-TE Draft Cap", delta: +75, tone: "negative", text: "Already rostered TE1 — keep late picks on RB/WR upside unless >=12 TEs are drafted." });
+        }
+      } else if (cfg.onesieMode === "punt") {
+        if (round <= 9) {
+          score += 28;
+          drivers.push({ label: "Punt TE Strategy (Wait Rd 10+)", delta: +28, tone: "negative", text: "Configured to punt TE until Rounds 10–14 and load RB/WR depth." });
+        } else {
+          const boost = round >= 12 ? -18.0 : -6.0;
+          score += boost;
+          drivers.push({ label: "Late TE Target Window", delta: boost, tone: "positive", text: "Target window for high-upside late TE1." });
+        }
+      } else if (cfg.onesieMode === "aggressive") {
+        if (round >= 2 && round <= 5 && topTeIds.has(p.id) && p.adp <= 52) {
+          score -= 6.5;
+          drivers.push({ label: "Aggressive Tier-1 TE Target", delta: -6.5, tone: "positive", text: "Configured to prioritize an elite weekly onesie advantage at TE early." });
+          chips.push({ text: "Tier-1 Onesie", tone: "purple" });
+        } else if (round >= 10) {
+          score -= 14.0;
+          drivers.push({ label: "Fill Starting TE", delta: -14.0, tone: "positive", text: "Filling starting TE slot." });
         }
       } else if (round <= 2) {
         score += 30;
@@ -186,10 +224,10 @@ export function rankBoard({
       }
     }
 
-    // Bimodal Onesie Rule — QB + Rd 8-9 Fallen-Elite Stack Exception
+    // Onesie Rule — QB + Rd 8-9 Fallen-Elite Stack Exception
     if (pos === "QB") {
       if (posCounts["QB"] >= 1) {
-        const hoardTrigger = round >= 13 && round <= 14 && leagueDraftedPos["QB"] >= 12 && !hasSteepSkillFaller && p.byeWeek !== myQbBye && p.adp <= 115;
+        const hoardTrigger = cfg.hoardContingency && round >= 13 && round <= 14 && leagueDraftedPos["QB"] >= 12 && !hasSteepSkillFaller && p.byeWeek !== myQbBye && p.adp <= 115;
         if (hoardTrigger) {
           score -= 5.0;
           drivers.push({ label: "Rd 13–14 QB Hoarding Contingency", delta: -5.0, tone: "positive", text: `${leagueDraftedPos["QB"]} QBs already drafted — securing non-overlapping QB2 before wire empties.` });
@@ -197,6 +235,31 @@ export function rankBoard({
         } else {
           score += 75;
           drivers.push({ label: "1-QB Draft Cap", delta: +75, tone: "negative", text: "Already rostered QB1 — save late rounds for RB/WR lottery tickets against Mudpies." });
+        }
+      } else if (cfg.onesieMode === "punt") {
+        if (round <= 9) {
+          const stacksCore = myWrTeams.has(p.proTeam) || myTeTeams.has(p.proTeam);
+          if (cfg.qbStackException && (round === 8 || round === 9) && topQbIds.has(p.id) && stacksCore && p.adp <= 65 && !hasSteepSkillFaller) {
+            score -= 4.5;
+            drivers.push({ label: `Rd 8–9 Fallen-Elite QB+WR Stack (${p.proTeam})`, delta: -4.5, tone: "positive", text: `Exception triggered: fallen Top-5 QB stacking with your ${p.proTeam} pass-catcher.` });
+            chips.push({ text: `Stack ${p.proTeam}`, tone: "purple" });
+          } else {
+            score += 30;
+            drivers.push({ label: "Punt QB Strategy (Wait Rd 10+)", delta: +30, tone: "negative", text: "Configured to punt QB until Rounds 10–14." });
+          }
+        } else {
+          const boost = round >= 12 ? -18.0 : -5.0;
+          score += boost;
+          drivers.push({ label: "Late QB Target Window", delta: boost, tone: "positive", text: "10+ startable QBs survive into Rounds 10–14 in an 8-team room." });
+        }
+      } else if (cfg.onesieMode === "aggressive") {
+        if (round >= 3 && round <= 6 && topQbIds.has(p.id) && p.adp <= 52) {
+          score -= 6.5;
+          drivers.push({ label: "Aggressive Tier-1 QB Target", delta: -6.5, tone: "positive", text: "Configured to secure a premier dual-threat QB1 early." });
+          chips.push({ text: "Tier-1 Onesie", tone: "purple" });
+        } else if (round >= 10) {
+          score -= 14.0;
+          drivers.push({ label: "Fill Starting QB", delta: -14.0, tone: "positive", text: "Filling starting QB slot." });
         }
       } else if (round <= 3) {
         score += 35;
@@ -210,7 +273,7 @@ export function rankBoard({
         drivers.push({ label: "QB Dead Zone (Rds 6–7)", delta: +25, tone: "negative", text: "Avoid mid-tier QBs while starting WR/RB/FLEX depth is still on the board." });
       } else if (round === 8 || round === 9) {
         const stacksCore = myWrTeams.has(p.proTeam) || myTeTeams.has(p.proTeam);
-        if (topQbIds.has(p.id) && stacksCore && p.adp <= 65 && !hasSteepSkillFaller) {
+        if (cfg.qbStackException && topQbIds.has(p.id) && stacksCore && p.adp <= 65 && !hasSteepSkillFaller) {
           score -= 4.5;
           drivers.push({ label: `Rd 8–9 Fallen-Elite QB+WR Stack (${p.proTeam})`, delta: -4.5, tone: "positive", text: `Exception triggered: fallen Top-5 QB stacking with your ${p.proTeam} pass-catcher for correlated ceiling.` });
           chips.push({ text: `Stack ${p.proTeam}`, tone: "purple" });
@@ -227,7 +290,7 @@ export function rankBoard({
 
     // Steep ADP Discount (>= 2 rounds = 16 picks past FFC ADP in Rds 7-14)
     const adpDiff = overallPick - p.adp;
-    if (round >= 7 && round <= 14 && (pos === "RB" || pos === "WR") && adpDiff >= 16) {
+    if (cfg.steepAdpBoost && round >= 7 && round <= 14 && (pos === "RB" || pos === "WR") && adpDiff >= 16) {
       const roundsLate = (adpDiff / teamCount).toFixed(1);
       score -= 7.0;
       drivers.push({ label: `Steep ADP Discount (+${roundsLate} Rds Late)`, delta: -7.0, tone: "positive", text: `Falling ${Math.round(adpDiff)} picks past FFC 8-team ADP (${p.adpFormatted}) — classic Sloppy Mudpies exploit.` });
@@ -243,7 +306,7 @@ export function rankBoard({
     }
 
     // Boris Chen Tier Cliff Detection (only when 1-2 players left in Tier 1-5)
-    if (p.bcTier != null && p.bcTier <= 5 && (pos === "RB" || pos === "WR" || pos === "TE")) {
+    if (cfg.tierCliffBoost && p.bcTier != null && p.bcTier <= 5 && (pos === "RB" || pos === "WR" || pos === "TE")) {
       const remInTier = tierRemaining.get(`${pos}:${p.bcTier}`) || 0;
       if (remInTier <= 2 && p.adp <= overallPick + 14) {
         score -= 2.5;
@@ -253,7 +316,7 @@ export function rankBoard({
     }
 
     // Uniform Light Bye-Week Tiebreaker (All NFL bye weeks equally, Rds 1-8; never penalizes QB+WR/TE stacks)
-    if (p.byeWeek && round <= 8) {
+    if (cfg.lightByeTiebreaker && p.byeWeek && round <= 8) {
       const isQbPassStack =
         (pos === "QB" && (myWrTeams.has(p.proTeam) || myTeTeams.has(p.proTeam))) ||
         ((pos === "WR" || pos === "TE") && myRoster.some((r) => r.position === "QB" && r.proTeam === p.proTeam));

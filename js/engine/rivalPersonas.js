@@ -142,9 +142,9 @@ export function randNormal(rng = Math.random) {
  * @param {Array<{overall:number, round:number, player:object}>} teamPicks - Actual picks made so far by this rival
  * @param {number} currentRound - Current draft round (1..16)
  */
-export function adaptRivalPersona(basePersona, teamPicks = [], currentRound = 1) {
+export function adaptRivalPersona(basePersona, teamPicks = [], currentRound = 1, enableAdaptation = true) {
   const n = teamPicks.length;
-  if (!basePersona || n === 0) {
+  if (!basePersona || n === 0 || !enableAdaptation) {
     return {
       ...basePersona,
       liveTag: basePersona?.archetype || "Rival",

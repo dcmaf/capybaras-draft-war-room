@@ -611,6 +611,66 @@ html, body {
   white-space: pre-wrap;
 }
 
+/* Strategy Configurator Cards */
+.strat-section {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.strat-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.strat-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.strat-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+}
+.strat-field label, .strat-field span {
+  color: var(--muted);
+  font-weight: 600;
+}
+.strat-field input, .strat-field select {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 7px;
+  font-size: 12px;
+}
+.strat-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.rival-card summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 12px;
+}
+.rival-card summary::-webkit-details-marker { display: none; }
+@media (max-width: 640px) {
+  .strat-grid-2, .strat-grid-3 { grid-template-columns: 1fr 1fr; }
+}
+
 .hidden { display: none !important; }
 
 /* Responsive Mobile Stacking */

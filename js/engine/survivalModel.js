@@ -36,6 +36,8 @@ export function computeSnipeRisks({
   draftOrder,
   rostersByTeam,
   pickHistory = [],
+  rivalPersonasMap = RIVAL_PERSONAS,
+  enableAdaptation = true,
   currentOverall,
   mySlot,
   iterations = 120,
@@ -53,8 +55,8 @@ export function computeSnipeRisks({
   const adaptedPersonas = new Map();
   for (const tn of draftOrder) {
     if (tn === MY_TEAM_NAME) continue;
-    const base = RIVAL_PERSONAS[tn] || Object.values(RIVAL_PERSONAS)[0];
-    adaptedPersonas.set(tn, adaptRivalPersona(base, picksByTeam.get(tn) || [], currentRound));
+    const base = rivalPersonasMap[tn] || RIVAL_PERSONAS[tn] || Object.values(RIVAL_PERSONAS)[0];
+    adaptedPersonas.set(tn, adaptRivalPersona(base, picksByTeam.get(tn) || [], currentRound, enableAdaptation));
   }
 
   if (upcoming.length === 0 || myNextOverall === null) {

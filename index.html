@@ -31,6 +31,7 @@
         <button class="btn btn-active" id="btnModeLive" title="Live ESPN Draft Mode">Live Draft</button>
         <button class="btn" id="btnModeSim" title="60s Rapid-Fire Training Mode">Sim / Train</button>
         <button class="btn" id="btnOrderModal" title="Set 8-Team Draft Order">Order</button>
+        <button class="btn" id="btnStrategyModal" title="View & Configure My Team & Rival Strategies">🧠 Strategies</button>
         <button class="btn" id="btnPairPhone" title="Mirror Live Board to Phone via QR Code">📱 Pair Phone</button>
         <button class="btn" id="btnAudioToggle" title="Toggle Turn & 15s Audio Chimes">🔊</button>
         <button class="btn" id="btnThemeToggle" title="Toggle Dark/Light Theme">🌓</button>
@@ -225,6 +226,26 @@
         <button class="btn btn-sm" data-close-modal="gridModal">✕</button>
       </div>
       <div id="fullGridContainer" style="overflow-x:auto;"></div>
+    </div>
+  </div>
+
+  <!-- Strategy Viewer & Configurator Modal -->
+  <div class="modal-backdrop" id="strategyModal">
+    <div class="modal" style="width:700px;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong>🧠 Draft Strategies (My Team &amp; Rivals)</strong>
+        <button class="btn btn-sm" data-close-modal="strategyModal">✕</button>
+      </div>
+      <div style="display:flex; gap:6px;" id="strategyTabs">
+        <button class="btn btn-active" data-stab="my" style="flex:1;">My Strategy (Capybaras)</button>
+        <button class="btn" data-stab="rivals" style="flex:1;">Rival Strategies (7 Teams)</button>
+      </div>
+      <div id="strategyTabMy" style="display:flex; flex-direction:column; gap:10px;"></div>
+      <div id="strategyTabRivals" class="hidden" style="display:flex; flex-direction:column; gap:10px;"></div>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:4px; border-top:1px solid var(--border); padding-top:10px;">
+        <button class="btn btn-danger" id="btnResetStrategies">Reset Defaults</button>
+        <button class="btn btn-primary" id="btnSaveStrategies">Save &amp; Apply</button>
+      </div>
     </div>
   </div>
 
