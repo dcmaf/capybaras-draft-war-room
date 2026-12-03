@@ -11,7 +11,7 @@
  *  - Boris Chen Tier Cliff Detector
  */
 
-import { POS_MAX } from "./rivalPersonas.js";
+import { MY_TEAM_NAME, POS_MAX, RIVAL_PERSONAS } from "./rivalPersonas.js";
 
 export const DEFAULT_MY_STRATEGY = {
   earlyBuild: "adaptive", // "adaptive" | "hero_rb" | "wr_wr" | "bpa"
@@ -21,6 +21,8 @@ export const DEFAULT_MY_STRATEGY = {
   avoidRbWrStack: true,
   qbStackException: true,
   hoardContingency: true,
+  earlyQbHoardGuard: true,
+  autoFilterLateMandatory: true,
   steepAdpBoost: true,
   tierCliffBoost: true,
   lightByeTiebreaker: true,
@@ -39,12 +41,268 @@ export function getPickMeta(overall, teamCount = 8) {
 }
 
 /**
+ * Detects early QB hoarding signals from per-team QB counts, recent QB velocity,
+ * league-wide QB pace, and remaining startable QB supply.
+ */
+export function detectQbHoarding({
+  round,
+  teamCount = 8,
+  leagueDraftedQbs = 0,
+  availableQbs = [],
+  myQbCount = 0,
+  rostersByTeam = {},
+  pickHistory = [],
+}) {
+  const teamsWithMultipleQbs = [];
+  for (const [tn, roster] of Object.entries(rostersByTeam || {})) {
+    if (tn === MY_TEAM_NAME) continue;
+    const qbCnt = (roster || []).filter((p) => p.position === "QB").length;
+    if (qbCnt >= 2) {
+      teamsWithMultipleQbs.push({
+        teamName: tn,
+        shortName: RIVAL_PERSONAS[tn]?.shortName || tn,
+        count: qbCnt,
+      });
+    }
+  }
+
+  // Recent QB run velocity (last 1 full round = teamCount picks)
+  const recentWindow = (pickHistory || []).slice(-teamCount);
+  const recentQbsInLastRound = recentWindow.filter((h) => h.player?.position === "QB").length;
+
+  // Remaining startable QB supply (top ~14 QBs have ADP <= 112 in 8-team format)
+  const startableQbsLeft = availableQbs.filter((p) => p.adp <= 112).length;
+  const topTierQbsLeft = availableQbs.filter((p) => p.adp <= 90).length;
+
+  let level = "none";
+  if (
+    leagueDraftedQbs >= 12 ||
+    (myQbCount === 0 && teamsWithMultipleQbs.length >= 2 && leagueDraftedQbs >= 9) ||
+    (myQbCount === 0 && startableQbsLeft <= 2 && round >= 7) ||
+    (myQbCount === 0 && round >= 8 && round <= 11 && leagueDraftedQbs >= 10 && startableQbsLeft <= 4)
+  ) {
+    level = "critical";
+  } else if (
+    (teamsWithMultipleQbs.length >= 1 && leagueDraftedQbs >= 7 && round <= 12) ||
+    (teamsWithMultipleQbs.length >= 2 && round <= 13) ||
+    (round <= 9 && leagueDraftedQbs >= 8) ||
+    (round <= 11 && leagueDraftedQbs >= 9) ||
+    (myQbCount === 0 && startableQbsLeft <= 4 && round >= 6)
+  ) {
+    level = "warning";
+  } else if (
+    (teamsWithMultipleQbs.length >= 1 && round <= 11) ||
+    (round >= 4 && round <= 8 && leagueDraftedQbs >= 5) ||
+    (recentQbsInLastRound >= 3 && round >= 4)
+  ) {
+    level = "watch";
+  }
+
+  const reasons = [];
+  if (leagueDraftedQbs > 0) reasons.push(`${leagueDraftedQbs} QBs drafted`);
+  if (teamsWithMultipleQbs.length > 0) {
+    const names = teamsWithMultipleQbs.map((t) => `${t.shortName} (${t.count})`).join(", ");
+    reasons.push(`Backups taken: ${names}`);
+  }
+  if (recentQbsInLastRound >= 3) {
+    reasons.push(`${recentQbsInLastRound} QBs in last ${teamCount} picks`);
+  }
+  reasons.push(`${startableQbsLeft} startable QBs left`);
+
+  return {
+    level,
+    totalQbsDrafted: leagueDraftedQbs,
+    teamsWithMultipleQbs,
+    recentQbsInLastRound,
+    startableQbsLeft,
+    topTierQbsLeft,
+    summary: reasons.join(" · "),
+  };
+}
+
+/**
+ * Evaluates whether the current round is an optimal window to select each unfilled onesie
+ * (TE, QB, and late-round D/ST & K) based on the active draft strategy.
+ */
+export function computeOnesieWindows({
+  round,
+  cfg,
+  posCounts,
+  availQbs,
+  availTes,
+  topQbIds,
+  topTeIds,
+  myWrTeams,
+  myTeTeams,
+  hasSteepSkillFaller,
+  qbHoardStatus,
+  missingMandatory,
+  roundsLeft,
+}) {
+  const mustFillSet = new Set(missingMandatory.length >= roundsLeft ? missingMandatory : []);
+
+  // --- TE Window ---
+  let te;
+  if (posCounts.TE >= 1) {
+    te = { pos: "TE", status: "filled", label: "TE Filled", detail: "Starting TE rostered.", tone: "muted" };
+  } else if (mustFillSet.has("TE")) {
+    te = { pos: "TE", status: "urgent", label: "TE Must-Fill Now", detail: `Only ${roundsLeft} round(s) left to fill mandatory TE slot.`, tone: "rose" };
+  } else if (cfg.onesieMode === "punt") {
+    if (round >= 10) {
+      te = {
+        pos: "TE",
+        status: "optimal",
+        label: round >= 12 ? "TE Prime Window (Rd 12–14)" : "TE Optimal Window (Rd 10–14)",
+        detail: "Punt strategy target window for late TE1 value.",
+        tone: "emerald",
+      };
+    } else {
+      te = { pos: "TE", status: "wait", label: "TE: Wait Rd 10+", detail: "Punt TE strategy active — load RB/WR depth.", tone: "muted" };
+    }
+  } else if (cfg.onesieMode === "aggressive") {
+    const eliteTeAvail = availTes.some((p) => topTeIds.has(p.id) && p.adp <= 52);
+    if (round >= 2 && round <= 5 && eliteTeAvail) {
+      te = { pos: "TE", status: "optimal", label: "TE Optimal (Aggressive Tier-1)", detail: "Aggressive onesie mode: elite TE1 available in Rd 2–5.", tone: "purple" };
+    } else if (round >= 10) {
+      te = { pos: "TE", status: "optimal", label: "TE Optimal Window (Rd 10–14)", detail: "Fill starting TE slot now.", tone: "emerald" };
+    } else {
+      te = { pos: "TE", status: "wait", label: round < 2 ? "TE: Rd 2–5" : "TE: Wait Rd 10+", detail: "Elite TE window closed — wait for Rd 10+ value.", tone: "muted" };
+    }
+  } else {
+    // Bimodal (default)
+    const eliteTeAvail = availTes.some((p) => topTeIds.has(p.id) && p.adp <= 48);
+    if (round <= 2) {
+      te = { pos: "TE", status: "wait", label: "TE: Rd 3–5 or Rd 10+", detail: "Lock in RB/WR anchors in Rds 1–2 first.", tone: "muted" };
+    } else if (round >= 3 && round <= 5 && eliteTeAvail) {
+      te = { pos: "TE", status: "optimal", label: "TE Optimal (Rd 3–5 Tier-1)", detail: "Bimodal Path A: elite Top-2 TE creates a weekly onesie edge.", tone: "purple" };
+    } else if (round >= 3 && round <= 5) {
+      te = { pos: "TE", status: "wait", label: "TE: Tier-1 Gone → Rd 10+", detail: "Top-2 TEs are off the board — pivot to Path B (Rd 10–14).", tone: "muted" };
+    } else if (round >= 6 && round <= 9) {
+      te = { pos: "TE", status: "dead_zone", label: "TE Dead Zone (Wait Rd 10+)", detail: "Skip TE4–8 in Rds 6–9; punt to Rds 10–14.", tone: "muted" };
+    } else {
+      te = {
+        pos: "TE",
+        status: "optimal",
+        label: round >= 12 ? "TE Prime Window (Rd 12–14)" : "TE Optimal Window (Rd 10–14)",
+        detail: "Bimodal Path B: target high-upside late TE1.",
+        tone: "emerald",
+      };
+    }
+  }
+
+  // --- QB Window ---
+  let qb;
+  const stackQbAvail =
+    cfg.qbStackException &&
+    (round === 8 || round === 9) &&
+    !hasSteepSkillFaller &&
+    availQbs.some((p) => topQbIds.has(p.id) && p.adp <= 65 && (myWrTeams.has(p.proTeam) || myTeTeams.has(p.proTeam)));
+
+  if (posCounts.QB >= 1) {
+    qb = { pos: "QB", status: "filled", label: "QB Filled", detail: "Starting QB rostered.", tone: "muted" };
+  } else if (mustFillSet.has("QB")) {
+    qb = { pos: "QB", status: "urgent", label: "QB Must-Fill Now", detail: `Only ${roundsLeft} round(s) left to fill mandatory QB slot.`, tone: "rose" };
+  } else if (cfg.earlyQbHoardGuard && round >= 7 && qbHoardStatus.level === "critical") {
+    qb = { pos: "QB", status: "urgent", label: "QB Hoard Surge — Take QB1 Now", detail: qbHoardStatus.summary, tone: "rose" };
+  } else if (cfg.earlyQbHoardGuard && round >= 7 && qbHoardStatus.level === "warning") {
+    qb = { pos: "QB", status: "urgent", label: "QB Hoarding — Optimal Early Pivot", detail: qbHoardStatus.summary, tone: "amber" };
+  } else if (cfg.onesieMode === "punt") {
+    if (stackQbAvail) {
+      qb = { pos: "QB", status: "exception", label: "QB Stack Exception (Rd 8–9)", detail: "Fallen Top-5 QB stacks with your core WR/TE.", tone: "purple" };
+    } else if (round >= 10) {
+      qb = {
+        pos: "QB",
+        status: "optimal",
+        label: round >= 12 ? "QB Prime Window (Rd 12–14)" : "QB Optimal Window (Rd 10–14)",
+        detail: "Punt strategy target window for late QB1 value.",
+        tone: "emerald",
+      };
+    } else {
+      qb = { pos: "QB", status: "wait", label: "QB: Wait Rd 10+", detail: "Punt QB strategy active — load RB/WR depth.", tone: "muted" };
+    }
+  } else if (cfg.onesieMode === "aggressive") {
+    const eliteQbAvail = availQbs.some((p) => topQbIds.has(p.id) && p.adp <= 52);
+    if (round >= 3 && round <= 6 && eliteQbAvail) {
+      qb = { pos: "QB", status: "optimal", label: "QB Optimal (Aggressive Tier-1)", detail: "Aggressive onesie mode: elite dual-threat QB1 available.", tone: "purple" };
+    } else if (round >= 10) {
+      qb = { pos: "QB", status: "optimal", label: "QB Optimal Window (Rd 10–14)", detail: "Fill starting QB slot now.", tone: "emerald" };
+    } else {
+      qb = { pos: "QB", status: "wait", label: round < 3 ? "QB: Rd 3–6" : "QB: Wait Rd 10+", detail: "Wait for Rd 10+ QB value unless hoarding starts.", tone: "muted" };
+    }
+  } else {
+    // Bimodal (default)
+    const eliteQbAvail = availQbs.some((p) => topQbIds.has(p.id) && p.adp <= 42);
+    if (round <= 3) {
+      qb = { pos: "QB", status: "wait", label: "QB: Rd 4–6 or Rd 10+", detail: "Skip Rd 1–3 QB reaches; harvest falling RB/WR anchors.", tone: "muted" };
+    } else if (round >= 4 && round <= 6 && eliteQbAvail && posCounts.TE === 0) {
+      qb = { pos: "QB", status: "optimal", label: "QB Optimal (Rd 4–6 Tier-1)", detail: "Bimodal Path A: Konami-Code QB1 window (no early TE spent).", tone: "purple" };
+    } else if (round >= 4 && round <= 5) {
+      qb = {
+        pos: "QB",
+        status: "wait",
+        label: posCounts.TE > 0 ? "QB: Punt Rd 10+ (TE Taken)" : "QB: Tier-1 Gone → Rd 10+",
+        detail: posCounts.TE > 0 ? "Already took early TE — punt QB to Rds 10–14." : "Top dual-threat QB gone — punt QB to Rds 10–14.",
+        tone: "muted",
+      };
+    } else if (round === 6 || round === 7) {
+      qb = { pos: "QB", status: "dead_zone", label: "QB Dead Zone (Wait Rd 10+)", detail: "Avoid mid-tier QBs in Rds 6–7 unless hoarding starts.", tone: "muted" };
+    } else if (round === 8 || round === 9) {
+      if (stackQbAvail) {
+        qb = { pos: "QB", status: "exception", label: "QB Stack Exception (Rd 8–9)", detail: "Fallen Top-5 QB stacks with your core WR/TE.", tone: "purple" };
+      } else {
+        qb = { pos: "QB", status: "dead_zone", label: "QB Dead Zone (Wait Rd 10+)", detail: "Punt QB to Rds 10–14 unless fallen Top-5 stack or hoarding.", tone: "muted" };
+      }
+    } else {
+      qb = {
+        pos: "QB",
+        status: "optimal",
+        label: round >= 12 ? "QB Prime Window (Rd 12–14)" : "QB Optimal Window (Rd 10–14)",
+        detail: "Bimodal Path B: target high-upside late QB1.",
+        tone: "emerald",
+      };
+    }
+  }
+
+  // --- D/ST & K Late-Round Windows ---
+  let dst = null;
+  if (posCounts["D/ST"] === 0 && (round >= 15 || mustFillSet.has("D/ST"))) {
+    dst = {
+      pos: "D/ST",
+      status: mustFillSet.has("D/ST") && round === 16 ? "urgent" : "optimal",
+      label: round === 15 ? "D/ST Target Round (Rd 15)" : "D/ST Must-Fill Now",
+      detail: "Playbook target: take streaming D/ST in Round 15.",
+      tone: round === 16 ? "rose" : "blue",
+    };
+  }
+
+  let k = null;
+  if (posCounts.K === 0 && (round >= 16 || mustFillSet.has("K"))) {
+    k = {
+      pos: "K",
+      status: round === 16 ? "urgent" : "optimal",
+      label: round === 16 ? "K Target Round (Rd 16)" : "K Must-Fill Soon",
+      detail: "Playbook target: draft 50+ yd dome/high-scoring Kicker last.",
+      tone: round === 16 ? "blue" : "amber",
+    };
+  }
+
+  const activeStatuses = new Set(["optimal", "urgent", "exception"]);
+  const optimalPositions = [te, qb, dst, k]
+    .filter((w) => w && activeStatuses.has(w.status))
+    .map((w) => w.pos);
+
+  return { te, qb, dst, k, optimalPositions };
+}
+
+/**
  * Ranks all available players for the user's current pick and builds itemized rationale drivers + chips.
  */
 export function rankBoard({
   availablePlayers,
   myRoster,
   allDraftedPlayers,
+  rostersByTeam = {},
+  pickHistory = [],
   overallPick,
   mySlot,
   teamCount = 8,
@@ -98,6 +356,7 @@ export function rankBoard({
   const availQbs = availablePlayers.filter((p) => p.position === "QB").sort((a, b) => a.adp - b.adp);
   const availTes = availablePlayers.filter((p) => p.position === "TE").sort((a, b) => a.adp - b.adp);
   const topQbIds = new Set(availQbs.slice(0, 2).map((p) => p.id));
+  const top3QbIds = new Set(availQbs.slice(0, 3).map((p) => p.id));
   const topTeIds = new Set(availTes.slice(0, 2).map((p) => p.id));
 
   // Check if any steep RB/WR ADP faller (>= 2 rds = 16 picks) exists on the board right now
@@ -108,6 +367,46 @@ export function rankBoard({
   // Mandatory single-starter slots still unfilled
   const missingMandatory = ["QB", "TE", "D/ST", "K"].filter((pos) => posCounts[pos] === 0);
   const roundsLeft = 17 - round; // inclusive
+
+  // Late-round auto-filter positions (e.g. Rd 15/16 missing D/ST or K, or any forced starter fill)
+  let mandatoryFilterPositions = [];
+  if (cfg.autoFilterLateMandatory) {
+    if (missingMandatory.length > 0 && missingMandatory.length >= roundsLeft) {
+      mandatoryFilterPositions = [...missingMandatory];
+    } else if (cfg.puntKDst && round === 15 && posCounts["D/ST"] === 0) {
+      mandatoryFilterPositions = ["D/ST"];
+    } else if (cfg.puntKDst && round === 16 && posCounts["K"] === 0) {
+      mandatoryFilterPositions = ["K"];
+    }
+  }
+
+  // Early QB Hoarding Detection
+  const qbHoardStatus = detectQbHoarding({
+    round,
+    teamCount,
+    leagueDraftedQbs: leagueDraftedPos["QB"],
+    availableQbs: availQbs,
+    myQbCount: posCounts["QB"],
+    rostersByTeam,
+    pickHistory,
+  });
+
+  // Optimal Onesie Round Windows
+  const onesieWindows = computeOnesieWindows({
+    round,
+    cfg,
+    posCounts,
+    availQbs,
+    availTes,
+    topQbIds,
+    topTeIds,
+    myWrTeams,
+    myTeTeams,
+    hasSteepSkillFaller,
+    qbHoardStatus,
+    missingMandatory,
+    roundsLeft,
+  });
 
   const ranked = [];
 
@@ -224,8 +523,14 @@ export function rankBoard({
       }
     }
 
-    // Onesie Rule — QB + Rd 8-9 Fallen-Elite Stack Exception
+    // Onesie Rule — QB + Rd 8-9 Fallen-Elite Stack Exception + Early QB Hoarding Guard
     if (pos === "QB") {
+      const earlyHoardActive =
+        cfg.earlyQbHoardGuard &&
+        posCounts["QB"] === 0 &&
+        round >= 7 &&
+        (qbHoardStatus.level === "warning" || qbHoardStatus.level === "critical");
+
       if (posCounts["QB"] >= 1) {
         const hoardTrigger = cfg.hoardContingency && round >= 13 && round <= 14 && leagueDraftedPos["QB"] >= 12 && !hasSteepSkillFaller && p.byeWeek !== myQbBye && p.adp <= 115;
         if (hoardTrigger) {
@@ -236,6 +541,25 @@ export function rankBoard({
           score += 75;
           drivers.push({ label: "1-QB Draft Cap", delta: +75, tone: "negative", text: "Already rostered QB1 — save late rounds for RB/WR lottery tickets against Mudpies." });
         }
+      } else if (earlyHoardActive && top3QbIds.has(p.id)) {
+        const isCrit = qbHoardStatus.level === "critical";
+        const boost = isCrit
+          ? round >= 10
+            ? -22.0
+            : -12.0
+          : round >= 10
+          ? -14.0
+          : round >= 8
+          ? -6.0
+          : -2.0;
+        score += boost;
+        drivers.push({
+          label: isCrit ? "QB Hoarding Surge — Take QB1 Now" : "Early QB Hoarding Detected",
+          delta: boost,
+          tone: "positive",
+          text: `${qbHoardStatus.summary}. Moving QB1 ahead of schedule before startable QBs dry up.`,
+        });
+        chips.push({ text: isCrit ? "Draft QB1 Now!" : "QB Hoard Alert", tone: isCrit ? "rose" : "amber" });
       } else if (cfg.onesieMode === "punt") {
         if (round <= 9) {
           const stacksCore = myWrTeams.has(p.proTeam) || myTeTeams.has(p.proTeam);
@@ -355,6 +679,11 @@ export function rankBoard({
     byeCounts,
     skillByeCounts,
     leagueDraftedPos,
+    missingMandatory,
+    roundsLeft,
+    mandatoryFilterPositions,
+    qbHoardStatus,
+    onesieWindows,
     ranked,
   };
 }

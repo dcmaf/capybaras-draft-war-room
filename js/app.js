@@ -57,6 +57,7 @@ const state = {
 
   mode: "live", // "live" | "sim"
   posFilter: "ALL",
+  mandatoryFilterOverrideKey: null,
   searchQuery: "",
   selectedPlayerId: null,
   activeMobileTab: "board",
@@ -597,6 +598,8 @@ function autoFinishAndGradeSim() {
         availablePlayers: avail,
         myRoster: rosters[MY_TEAM_NAME] || [],
         allDraftedPlayers: state.sim.pickHistory.map((h) => h.player),
+        rostersByTeam: rosters,
+        pickHistory: state.sim.pickHistory,
         overallPick: cur.overall,
         mySlot,
         teamCount: TEAM_COUNT,
@@ -661,6 +664,8 @@ function recomputeBoard() {
     availablePlayers: avail,
     myRoster: rosters[MY_TEAM_NAME] || [],
     allDraftedPlayers: sess.pickHistory.map((h) => h.player),
+    rostersByTeam: rosters,
+    pickHistory: sess.pickHistory,
     overallPick: Math.min(cur.overall, TOTAL_PICKS),
     mySlot,
     teamCount: TEAM_COUNT,
@@ -822,12 +827,34 @@ function renderTopbar() {
   $("btnUndo").disabled = sess.pickHistory.length === 0;
 }
 
+function getMandatoryFilterState() {
+  const ranking = state.lastRanking;
+  const positions = ranking?.mandatoryFilterPositions || [];
+  const lockKey = positions.length ? `${ranking.round}:${positions.join(",")}` : null;
+  const overridden = Boolean(lockKey && state.mandatoryFilterOverrideKey === lockKey);
+  const active = Boolean(lockKey && !overridden && state.posFilter === "ALL" && !state.searchQuery.trim());
+  return { positions, lockKey, overridden, active };
+}
+
+function setPosFilter(pos) {
+  state.posFilter = pos;
+  const filtersEl = $("posFilters");
+  if (filtersEl) {
+    for (const b of filtersEl.querySelectorAll("button[data-pos]")) {
+      b.classList.toggle("btn-active", b.dataset.pos === pos);
+    }
+  }
+  renderBoard();
+}
+
 function getFilteredRankedItems() {
   const allRanked = state.lastRanking?.ranked || [];
   const q = state.searchQuery.trim().toLowerCase();
   const pos = state.posFilter;
+  const mandatory = getMandatoryFilterState();
 
   return allRanked.filter((item) => {
+    if (mandatory.active && !mandatory.positions.includes(item.player.position)) return false;
     if (pos !== "ALL" && item.player.position !== pos) return false;
     if (!q) return true;
     const p = item.player;
@@ -839,7 +866,140 @@ function getFilteredRankedItems() {
   });
 }
 
+function renderBoardGuidance() {
+  const container = $("boardGuidance");
+  const ranking = state.lastRanking;
+  const sess = activeSession();
+  const cur = getCurrentPickMeta(sess);
+
+  // Sync optimal/urgent highlights on position filter buttons
+  const onesieWin = ranking?.onesieWindows;
+  const optimalSet = new Set(onesieWin?.optimalPositions || []);
+  const urgentSet = new Set(
+    [onesieWin?.te, onesieWin?.qb, onesieWin?.dst, onesieWin?.k]
+      .filter((w) => w && w.status === "urgent")
+      .map((w) => w.pos)
+  );
+  const filtersEl = $("posFilters");
+  if (filtersEl) {
+    for (const b of filtersEl.querySelectorAll("button[data-pos]")) {
+      const p = b.dataset.pos;
+      const isUrg = !cur.complete && urgentSet.has(p);
+      const isOpt = !cur.complete && optimalSet.has(p);
+      b.classList.toggle("pos-urgent", isUrg);
+      b.classList.toggle("pos-optimal", isOpt && !isUrg);
+      if (isUrg) {
+        b.title = `Urgent target window for ${p} this round`;
+      } else if (isOpt) {
+        b.title = `Optimal strategy round to draft ${p}`;
+      } else {
+        b.title = "";
+      }
+    }
+  }
+
+  if (!container) return;
+  if (!ranking || cur.complete) {
+    container.innerHTML = "";
+    container.classList.add("hidden");
+    return;
+  }
+
+  const blocks = [];
+
+  // 1. Late-round mandatory auto-filter banner (e.g. Rd 15/16 D/ST & K)
+  const mandatory = getMandatoryFilterState();
+  if (mandatory.positions.length > 0) {
+    const posListStr = mandatory.positions.join(" & ");
+    const slotsLeft = ranking.missingMandatory.length;
+    const rdsLeft = ranking.roundsLeft;
+    if (mandatory.active) {
+      blocks.push(`
+        <div class="guidance-banner guidance-blue">
+          <div class="guidance-text">
+            <strong>🎯 Rd ${ranking.round} Mandatory Fill:</strong> Board filtered to <strong>${escapeHtml(posListStr)}</strong>
+            <span class="player-meta">(${slotsLeft} open starter${slotsLeft === 1 ? "" : "s"} · ${rdsLeft} rd${rdsLeft === 1 ? "" : "s"} left)</span>
+          </div>
+          <button class="btn btn-sm" data-guidance-action="override-mandatory">Show All</button>
+        </div>
+      `);
+    } else if (mandatory.overridden) {
+      blocks.push(`
+        <div class="guidance-banner guidance-muted">
+          <div class="guidance-text">
+            <strong>🎯 Rd ${ranking.round} Mandatory Fill:</strong> Still need <strong>${escapeHtml(posListStr)}</strong>
+          </div>
+          <button class="btn btn-sm btn-active" data-guidance-action="reapply-mandatory">Filter to ${escapeHtml(mandatory.positions.join("/"))}</button>
+        </div>
+      `);
+    }
+  }
+
+  // 2. Early QB Hoarding Alert banner (only when we haven't drafted a QB1 yet)
+  const qbHoard = ranking.qbHoardStatus;
+  if (qbHoard && ranking.posCounts.QB === 0 && qbHoard.level !== "none") {
+    if (qbHoard.level === "critical") {
+      blocks.push(`
+        <div class="guidance-banner guidance-rose">
+          <div class="guidance-text">
+            <strong>🚨 QB Hoarding Surge — Take QB1 Now!</strong>
+            <div class="player-meta">${escapeHtml(qbHoard.summary)}</div>
+          </div>
+          <button class="btn btn-sm btn-danger" data-guidance-pos="QB">Show QBs</button>
+        </div>
+      `);
+    } else if (qbHoard.level === "warning") {
+      blocks.push(`
+        <div class="guidance-banner guidance-amber">
+          <div class="guidance-text">
+            <strong>⚠️ QB Hoarding Starting — Target QB1 Soon</strong>
+            <div class="player-meta">${escapeHtml(qbHoard.summary)}</div>
+          </div>
+          <button class="btn btn-sm" data-guidance-pos="QB">Show QBs</button>
+        </div>
+      `);
+    } else if (qbHoard.level === "watch") {
+      blocks.push(`
+        <div class="guidance-banner guidance-watch">
+          <div class="guidance-text">
+            <strong>👀 QB Run Watch:</strong> <span class="player-meta">${escapeHtml(qbHoard.summary)}</span>
+          </div>
+        </div>
+      `);
+    }
+  }
+
+  // 3. Optimal Onesie Round Indicator pills (TE, QB, plus Rd 15/16 D/ST & K)
+  if (onesieWin) {
+    const items = [onesieWin.te, onesieWin.qb, onesieWin.dst, onesieWin.k].filter(Boolean);
+    const pillsHtml = items
+      .map((w) => {
+        if (w.status === "filled") {
+          return `<span class="onesie-pill onesie-filled" title="${escapeHtml(w.detail)}">✓ ${escapeHtml(w.pos)}</span>`;
+        }
+        const isActive = w.status === "optimal" || w.status === "urgent" || w.status === "exception";
+        const icon = w.status === "urgent" ? "🔥" : isActive ? "★" : "⏳";
+        const cls = isActive ? `onesie-pill onesie-active onesie-${w.tone}` : "onesie-pill onesie-wait";
+        return `<button type="button" class="${cls}" data-guidance-pos="${escapeHtml(w.pos)}" title="${escapeHtml(w.detail)}">${icon} ${escapeHtml(w.label)}</button>`;
+      })
+      .join("");
+
+    if (pillsHtml) {
+      blocks.push(`
+        <div class="onesie-strip">
+          <span class="onesie-strip-label">ONESIE WINDOW</span>
+          <div class="onesie-pills">${pillsHtml}</div>
+        </div>
+      `);
+    }
+  }
+
+  container.innerHTML = blocks.join("");
+  container.classList.toggle("hidden", blocks.length === 0);
+}
+
 function renderBoard() {
+  renderBoardGuidance();
   const container = $("boardList");
   const sess = activeSession();
   const cur = getCurrentPickMeta(sess);
@@ -1031,15 +1191,28 @@ function renderRivalsPanel() {
   const cur = getCurrentPickMeta(sess);
   const leaguePos = state.lastRanking?.leagueDraftedPos || { QB: 0, TE: 0 };
 
-  // Hoarding Tracker Bar (triggers Rd 13-14 contingency at >= 12)
-  const qbAlert = leaguePos.QB >= 12 ? "alert" : "";
+  // Hoarding Tracker Bar (early QB hoarding detection + Rd 13-14 backup contingency)
+  const qbHoard = state.lastRanking?.qbHoardStatus;
+  let qbPillClass = "";
+  let qbTag = "";
+  if (qbHoard?.level === "critical" || leaguePos.QB >= 12) {
+    qbPillClass = "alert-critical";
+    qbTag = "🚨 SURGE";
+  } else if (qbHoard?.level === "warning") {
+    qbPillClass = "alert";
+    qbTag = "⚠️ HOARDING";
+  } else if (qbHoard?.level === "watch") {
+    qbPillClass = "alert-watch";
+    qbTag = "👀 WATCH";
+  }
+  const qbTitle = qbHoard?.summary || "Tracks QB run velocity, rival backup QBs, and remaining startable supply";
   const teAlert = leaguePos.TE >= 12 ? "alert" : "";
   $("hoardBar").innerHTML = `
-    <div class="hoard-pill ${qbAlert}" title="Rd 13-14 backup contingency triggers at >= 12 QBs drafted">
-      QBs Drafted: ${leaguePos.QB} ${qbAlert ? "⚠️ HOARD" : ""}
+    <div class="hoard-pill ${qbPillClass}" title="${escapeHtml(qbTitle)}">
+      QBs: ${leaguePos.QB} ${qbTag}
     </div>
     <div class="hoard-pill ${teAlert}" title="Rd 13-14 backup contingency triggers at >= 12 TEs drafted">
-      TEs Drafted: ${leaguePos.TE} ${teAlert ? "⚠️ HOARD" : ""}
+      TEs: ${leaguePos.TE} ${teAlert ? "⚠️ HOARD" : ""}
     </div>
   `;
 
@@ -1374,7 +1547,9 @@ function renderStrategyModalBody() {
       <strong style="font-size:12px;">Playbook Rules &amp; Signal Modifiers</strong>
       <label class="strat-check"><input type="checkbox" id="cfgAvoidRbWr" ${cfg.avoidRbWrStack ? "checked" : ""} /> Avoid same-team RB+WR stacks in Rounds 1–7</label>
       <label class="strat-check"><input type="checkbox" id="cfgQbStack" ${cfg.qbStackException ? "checked" : ""} /> Rd 8–9 Fallen-Elite QB+WR Stack Exception</label>
+      <label class="strat-check"><input type="checkbox" id="cfgEarlyQbHoard" ${cfg.earlyQbHoardGuard ? "checked" : ""} /> Early QB Hoarding Guard (alert &amp; boost QB1 if rivals take backups / run starts)</label>
       <label class="strat-check"><input type="checkbox" id="cfgHoard" ${cfg.hoardContingency ? "checked" : ""} /> Rd 13–14 Hoarding Contingency (Backup QB/TE if ≥12 drafted)</label>
+      <label class="strat-check"><input type="checkbox" id="cfgAutoFilterLate" ${cfg.autoFilterLateMandatory ? "checked" : ""} /> Auto-filter late rounds (Rd 15–16) to unfilled mandatory starters (D/ST, K, etc.)</label>
       <label class="strat-check"><input type="checkbox" id="cfgSteepAdp" ${cfg.steepAdpBoost ? "checked" : ""} /> Steep ADP Discount Boost (≥2 rounds past FFC ADP in Rds 7–14)</label>
       <label class="strat-check"><input type="checkbox" id="cfgTierCliff" ${cfg.tierCliffBoost ? "checked" : ""} /> Boris Chen Tier Cliff Boost (1–2 left in Tier 1–5)</label>
       <label class="strat-check"><input type="checkbox" id="cfgByeTie" ${cfg.lightByeTiebreaker ? "checked" : ""} /> Light Uniform Bye-Week Tiebreaker (All weeks; QB+WR exempt)</label>
@@ -1458,7 +1633,9 @@ function saveStrategiesFromModal() {
     wrTargetRd7: Math.max(2, Math.min(5, Number($("cfgWrRd7").value) || 3)),
     avoidRbWrStack: $("cfgAvoidRbWr").checked,
     qbStackException: $("cfgQbStack").checked,
+    earlyQbHoardGuard: $("cfgEarlyQbHoard").checked,
     hoardContingency: $("cfgHoard").checked,
+    autoFilterLateMandatory: $("cfgAutoFilterLate").checked,
     steepAdpBoost: $("cfgSteepAdp").checked,
     tierCliffBoost: $("cfgTierCliff").checked,
     lightByeTiebreaker: $("cfgByeTie").checked,
@@ -1792,11 +1969,28 @@ function wireEvents() {
   $("posFilters").addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-pos]");
     if (!btn) return;
-    state.posFilter = btn.dataset.pos;
-    for (const b of $("posFilters").querySelectorAll("button")) {
-      b.classList.toggle("btn-active", b === btn);
+    setPosFilter(btn.dataset.pos);
+  });
+
+  $("boardGuidance")?.addEventListener("click", (e) => {
+    const actionBtn = e.target.closest("[data-guidance-action]");
+    if (actionBtn) {
+      const action = actionBtn.dataset.guidanceAction;
+      const mandatory = getMandatoryFilterState();
+      if (action === "override-mandatory" && mandatory.lockKey) {
+        state.mandatoryFilterOverrideKey = mandatory.lockKey;
+        renderBoard();
+      } else if (action === "reapply-mandatory") {
+        state.mandatoryFilterOverrideKey = null;
+        setPosFilter("ALL");
+      }
+      return;
     }
-    renderBoard();
+    const posBtn = e.target.closest("[data-guidance-pos]");
+    if (posBtn) {
+      const targetPos = posBtn.dataset.guidancePos;
+      setPosFilter(state.posFilter === targetPos ? "ALL" : targetPos);
+    }
   });
 
   // Undo + Ctrl+Z

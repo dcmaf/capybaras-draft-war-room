@@ -326,6 +326,162 @@ html, body {
 .pos-filters .btn {
   padding: 4px 9px;
   font-size: 11px;
+  position: relative;
+}
+.pos-filters .btn.pos-optimal {
+  border-color: var(--purple);
+  box-shadow: 0 0 0 1px rgba(168, 85, 247, 0.35);
+}
+.pos-filters .btn.pos-optimal::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--purple);
+  margin-left: 5px;
+  vertical-align: middle;
+}
+.pos-filters .btn.pos-urgent {
+  border-color: var(--rose);
+  background: var(--rose-dim);
+  color: var(--rose);
+  animation: pulse 1.4s infinite;
+}
+.pos-filters .btn.pos-urgent::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--rose);
+  margin-left: 5px;
+  vertical-align: middle;
+}
+
+/* Dynamic Board Guidance Strip (Mandatory Filter, QB Hoarding Alerts, Onesie Windows) */
+.board-guidance {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+.guidance-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.guidance-text {
+  min-width: 0;
+  flex: 1;
+}
+.guidance-blue {
+  background: var(--blue-dim);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: var(--text);
+}
+.guidance-amber {
+  background: var(--amber-dim);
+  border-color: rgba(245, 158, 11, 0.5);
+  color: var(--text);
+}
+.guidance-rose {
+  background: var(--rose-dim);
+  border-color: rgba(244, 63, 94, 0.55);
+  color: var(--text);
+}
+.guidance-watch {
+  background: var(--bg);
+  border-color: rgba(56, 189, 248, 0.35);
+  color: var(--text);
+}
+.guidance-muted {
+  background: var(--bg);
+  border-color: var(--border);
+  color: var(--muted);
+}
+
+.onesie-strip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.onesie-strip-label {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+.onesie-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex: 1;
+}
+.onesie-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--muted);
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+.onesie-pill:hover {
+  border-color: var(--blue);
+  color: var(--text);
+}
+.onesie-pill.onesie-filled {
+  cursor: default;
+  background: var(--accent-dim);
+  border-color: rgba(16, 185, 129, 0.35);
+  color: var(--accent);
+}
+.onesie-pill.onesie-wait {
+  opacity: 0.82;
+  font-weight: 600;
+}
+.onesie-pill.onesie-active.onesie-purple {
+  background: var(--purple-dim);
+  border-color: var(--purple);
+  color: var(--purple);
+}
+.onesie-pill.onesie-active.onesie-emerald {
+  background: var(--accent-dim);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.onesie-pill.onesie-active.onesie-blue {
+  background: var(--blue-dim);
+  border-color: var(--blue);
+  color: var(--blue);
+}
+.onesie-pill.onesie-active.onesie-amber {
+  background: var(--amber-dim);
+  border-color: var(--amber);
+  color: var(--amber);
+}
+.onesie-pill.onesie-active.onesie-rose {
+  background: var(--rose-dim);
+  border-color: var(--rose);
+  color: var(--rose);
 }
 
 /* Player Board Rows */
@@ -509,6 +665,17 @@ html, body {
   border-color: var(--amber);
   background: var(--amber-dim);
   color: var(--amber);
+}
+.hoard-pill.alert-watch {
+  border-color: var(--blue);
+  background: var(--blue-dim);
+  color: var(--blue);
+}
+.hoard-pill.alert-critical {
+  border-color: var(--rose);
+  background: var(--rose-dim);
+  color: var(--rose);
+  animation: pulse 1.2s infinite;
 }
 
 .draft-log {
