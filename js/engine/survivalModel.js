@@ -66,8 +66,20 @@ export function computeSnipeRisks({
     return { snipeMap: result, upcoming, myNextOverall, adaptedPersonas };
   }
 
-  // Only simulate over the top 45 available players to keep runtime < 10ms
-  const simPool = availablePlayers.slice().sort((a, b) => a.adp - b.adp).slice(0, 45);
+  // Build compact simulation pool: top 45 by ADP + all tracked board candidates + top 3 at each onesie
+  // so boosted late-round QB/TE/D/ST/K targets never receive an artificial 0% snipe risk.
+  const sortedByAdp = availablePlayers.slice().sort((a, b) => a.adp - b.adp);
+  const poolMap = new Map();
+  for (const p of sortedByAdp.slice(0, 45)) poolMap.set(p.id, p);
+  for (const c of topCandidates) poolMap.set(c.player.id, c.player);
+  const onesieCounts = { QB: 0, TE: 0, "D/ST": 0, K: 0 };
+  for (const p of sortedByAdp) {
+    if (onesieCounts[p.position] !== undefined && onesieCounts[p.position] < 3) {
+      poolMap.set(p.id, p);
+      onesieCounts[p.position]++;
+    }
+  }
+  const simPool = [...poolMap.values()];
   const trackedIds = new Set(topCandidates.map((c) => c.player.id));
   const snipedCount = new Map();
   const threatCounts = new Map(); // pid -> Map(teamName -> count)

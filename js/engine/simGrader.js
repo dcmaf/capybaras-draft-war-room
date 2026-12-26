@@ -5,30 +5,52 @@
  */
 
 import { MY_TEAM_NAME } from "./rivalPersonas.js";
+import { DEFAULT_MY_STRATEGY } from "./strategyEngine.js";
 
 /**
- * Evaluates a completed 16-round mock draft against our playbook checklist.
+ * Evaluates a completed 16-round mock draft against our active playbook checklist.
  */
-export function gradeMockDraft(myRoster, pickHistory, mySlot, rostersByTeam, hasActuals2026 = true) {
+export function gradeMockDraft(
+  myRoster,
+  pickHistory,
+  mySlot,
+  rostersByTeam,
+  hasActuals2026 = true,
+  strategyConfig = DEFAULT_MY_STRATEGY
+) {
+  const cfg = { ...DEFAULT_MY_STRATEGY, ...(strategyConfig || {}) };
   const myPicks = pickHistory.filter((h) => h.teamName === MY_TEAM_NAME);
   const checks = [];
   let score = 100;
 
-  // 1. WR Core Milestones (Rd 5 >= 2 WRs, Rd 7 >= 3 WRs)
+  // 1. WR Core Milestones (configured wrTargetRd5 & wrTargetRd7, skipped only if Pure BPA)
   const wrByRd5 = myPicks.filter((h) => h.round <= 5 && h.player.position === "WR").length;
   const wrByRd7 = myPicks.filter((h) => h.round <= 7 && h.player.position === "WR").length;
-  const passWr = wrByRd5 >= 2 && wrByRd7 >= 3;
+  const reqWr5 = cfg.earlyBuild === "bpa" ? 1 : cfg.wrTargetRd5;
+  const reqWr7 = cfg.earlyBuild === "bpa" ? 2 : cfg.wrTargetRd7;
+  const passWr = wrByRd5 >= reqWr5 && wrByRd7 >= reqWr7;
   if (!passWr) score -= 12;
   checks.push({
-    name: "WR Anchor Quotas (Rd 5 ≥ 2, Rd 7 ≥ 3)",
+    name: `WR Anchor Quotas (Rd 5 ≥ ${reqWr5}, Rd 7 ≥ ${reqWr7})`,
     pass: passWr,
     detail: `Exited Rd 5 with ${wrByRd5} WR(s) and Rd 7 with ${wrByRd7} WR(s).`,
   });
 
-  // 2. Slot-Appropriate Early Build (Hero RB 1.01-1.05 or WR-WR 1.06-1.08)
+  // 2. Configured Early Build (Adaptive Hero RB 1.01-1.05 / WR-WR 1.06-1.08, or explicit Hero RB / WR-WR / BPA)
   const rd1Pos = myPicks[0]?.player.position;
   const rd2Pos = myPicks[1]?.player.position;
-  const idealEarly = (mySlot <= 5 && (rd1Pos === "RB" || rd1Pos === "WR")) || (mySlot >= 6 && rd1Pos === "WR" && (rd2Pos === "WR" || rd2Pos === "RB"));
+  let idealEarly = true;
+  if (cfg.earlyBuild === "hero_rb") {
+    idealEarly = rd1Pos === "RB";
+  } else if (cfg.earlyBuild === "wr_wr") {
+    idealEarly = rd1Pos === "WR" && (rd2Pos === "WR" || rd2Pos === "RB");
+  } else if (cfg.earlyBuild === "bpa") {
+    idealEarly = (rd1Pos === "RB" || rd1Pos === "WR") && (rd2Pos === "RB" || rd2Pos === "WR");
+  } else {
+    idealEarly =
+      (mySlot <= 5 && (rd1Pos === "RB" || rd1Pos === "WR")) ||
+      (mySlot >= 6 && (rd1Pos === "WR" || rd1Pos === "RB") && (rd2Pos === "WR" || rd2Pos === "RB"));
+  }
   if (!idealEarly) score -= 8;
   checks.push({
     name: mySlot <= 5 ? `Early/Mid Anchor (Slot 1.0${mySlot})` : `Late Wheel Build (Slot 1.0${mySlot})`,
@@ -36,8 +58,10 @@ export function gradeMockDraft(myRoster, pickHistory, mySlot, rostersByTeam, has
     detail: `Opened ${rd1Pos || "?"} → ${rd2Pos || "?"} in Rounds 1–2.`,
   });
 
-  // 3. K & D/ST Punted to Rounds 15-16
-  const earlyStream = myPicks.filter((h) => (h.player.position === "K" || h.player.position === "D/ST") && h.round < 15);
+  // 3. K & D/ST Punted to Rounds 15-16 (when puntKDst is active)
+  const earlyStream = cfg.puntKDst
+    ? myPicks.filter((h) => (h.player.position === "K" || h.player.position === "D/ST") && h.round < 15)
+    : [];
   const passStream = earlyStream.length === 0;
   if (!passStream) score -= 12;
   checks.push({
@@ -46,14 +70,36 @@ export function gradeMockDraft(myRoster, pickHistory, mySlot, rostersByTeam, has
     detail: passStream ? "Cleanly waited until Rounds 15–16." : `Drafted ${earlyStream.map((x) => `${x.player.name} (Rd ${x.round})`).join(", ")} early.`,
   });
 
-  // 4. Bimodal Onesie Discipline (No QB/TE dead-zone reaches in Rd 6-9 unless stack)
-  const myWrTeams = new Set(myPicks.filter((h) => h.player.position === "WR").map((h) => h.player.proTeam));
+  // 4. Bimodal Onesie Discipline (No QB/TE dead-zone reaches in Rd 6-9 unless Rd 7-9 fallen-elite QB or active QB hoarding pivot)
   const deadZoneOnesie = myPicks.filter((h) => {
     if (h.round < 6 || h.round > 9) return false;
     if (h.player.position === "TE") return true;
     if (h.player.position === "QB") {
-      const isStack = (h.round === 8 || h.round === 9) && myWrTeams.has(h.player.proTeam) && h.player.adp <= 65;
-      return !isStack;
+      if (cfg.onesieMode === "aggressive" && h.round === 6 && ((h.player.prePosRank != null && h.player.prePosRank <= 3) || h.player.bcTier === 1)) {
+        return false;
+      }
+      const isFallenElite =
+        h.round >= 7 &&
+        h.round <= 9 &&
+        h.player.adp <= 65 &&
+        ((h.player.prePosRank != null && h.player.prePosRank <= 5) || (h.player.bcTier != null && h.player.bcTier <= 2));
+      if (isFallenElite) return false;
+
+      // Exempt Early QB Hoarding Guard pivots (when rivals took backup QBs or >= 7 QBs were drafted prior to this pick)
+      if (cfg.earlyQbHoardGuard && h.round >= 7) {
+        const priorQbPicks = pickHistory.filter((x) => x.overall < h.overall && x.player.position === "QB");
+        const rivalQbCounts = {};
+        let rivalHasBackupQb = false;
+        for (const pq of priorQbPicks) {
+          if (pq.teamName === MY_TEAM_NAME) continue;
+          rivalQbCounts[pq.teamName] = (rivalQbCounts[pq.teamName] || 0) + 1;
+          if (rivalQbCounts[pq.teamName] >= 2) rivalHasBackupQb = true;
+        }
+        if (priorQbPicks.length >= 8 || (rivalHasBackupQb && priorQbPicks.length >= 6)) {
+          return false;
+        }
+      }
+      return true;
     }
     return false;
   });
@@ -65,12 +111,21 @@ export function gradeMockDraft(myRoster, pickHistory, mySlot, rostersByTeam, has
     detail: passOnesie ? "Avoided Rd 6–9 QB/TE dead zone." : `Dead-zone onesie pick: ${deadZoneOnesie.map((x) => `${x.player.name} (Rd ${x.round})`).join(", ")}.`,
   });
 
-  // 5. Uniform Bye-Week Balance (All weeks equally; only flags >= 3 core RB/WR/TE starters on one bye; QB stacks exempt)
-  const coreSkill = myPicks.filter(
-    (h) => h.round <= 8 && (h.player.position === "RB" || h.player.position === "WR" || h.player.position === "TE")
+  // 5. Uniform Bye-Week Balance (All weeks equally; stacks never penalized on their own,
+  //    but count as 2 core starters when evaluating a 3rd+ core starter on the same bye)
+  const myPassCatcherTeams = new Set(
+    myPicks.filter((h) => h.player.position === "WR" || h.player.position === "TE").map((h) => h.player.proTeam)
+  );
+  const coreStarters = myPicks.filter(
+    (h) =>
+      h.round <= 8 &&
+      (h.player.position === "RB" ||
+        h.player.position === "WR" ||
+        h.player.position === "TE" ||
+        (h.player.position === "QB" && myPassCatcherTeams.has(h.player.proTeam)))
   );
   const byeCounts = {};
-  for (const h of coreSkill) {
+  for (const h of coreStarters) {
     if (h.player.byeWeek) byeCounts[h.player.byeWeek] = (byeCounts[h.player.byeWeek] || 0) + 1;
   }
   let maxByeWk = null;
@@ -88,8 +143,8 @@ export function gradeMockDraft(myRoster, pickHistory, mySlot, rostersByTeam, has
     pass: passBye,
     detail:
       maxByeCnt >= 2
-        ? `Peak core (Rd 1–8) skill bye cluster: ${maxByeCnt} starters on Week ${maxByeWk} (QB+WR stacks exempt).`
-        : "Core (Rd 1–8) skill starters are cleanly spread across NFL bye weeks.",
+        ? `Peak core (Rd 1–8) bye cluster: ${maxByeCnt} starters on Week ${maxByeWk} (QB+WR/TE stacks count as 2 starters).`
+        : "Core (Rd 1–8) starters are cleanly spread across NFL bye weeks.",
   });
 
   // 6. ADP Value Captured (Avg overall - ADP across skill picks)

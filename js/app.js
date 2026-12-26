@@ -270,11 +270,80 @@ function broadcastLiveSnapshot() {
 // Core Draft Pick / Undo Actions
 // =========================================================================
 
+const NFL_DST_CITY_TO_ABBR = {
+  arizona: "ARI",
+  atlanta: "ATL",
+  baltimore: "BAL",
+  buffalo: "BUF",
+  carolina: "CAR",
+  chicago: "CHI",
+  cincinnati: "CIN",
+  cleveland: "CLE",
+  dallas: "DAL",
+  denver: "DEN",
+  detroit: "DET",
+  greenbay: "GB",
+  houston: "HOU",
+  indianapolis: "IND",
+  jacksonville: "JAX",
+  kansascity: "KC",
+  lasvegas: "LV",
+  losangeleschargers: "LAC",
+  lachargers: "LAC",
+  losangelesrams: "LAR",
+  larams: "LAR",
+  miami: "MIA",
+  minnesota: "MIN",
+  newengland: "NE",
+  neworleans: "NO",
+  newyorkgiants: "NYG",
+  nygiants: "NYG",
+  newyorkjets: "NYJ",
+  nyjets: "NYJ",
+  philadelphia: "PHI",
+  pittsburgh: "PIT",
+  sanfrancisco: "SF",
+  seattle: "SEA",
+  tampabay: "TB",
+  tennessee: "TEN",
+  washington: "WSH",
+};
+
 function findPlayerByFuzzyName(rawName) {
   const norm = normalizeName(rawName);
   if (!norm) return null;
   if (state.playerByNormName.has(norm)) return state.playerByNormName.get(norm);
-  // Fallback substring match for ESPN D/ST names like "Ravens D/ST" or punctuation diffs
+
+  // D/ST city / abbreviation fallback (e.g. "Pittsburgh D/ST", "PIT D/ST", "Washington Commanders")
+  const rawLower = String(rawName || "").toLowerCase();
+  if (/\b(d\/st|dst|defense|def)\b/.test(rawLower)) {
+    const stripped = normalizeName(rawLower.replace(/\b(d\/st|dst|defense|def)\b/g, ""));
+    if (stripped) {
+      for (const p of state.players) {
+        if (p.position !== "D/ST") continue;
+        const pTeamNorm = normalizeName(p.proTeam);
+        const pMascotNorm = normalizeName(p.name.replace(/d\/st/i, ""));
+        if (
+          stripped === pTeamNorm ||
+          (pTeamNorm === "wsh" && stripped === "was") ||
+          stripped.includes(pMascotNorm) ||
+          pMascotNorm.includes(stripped)
+        ) {
+          return p;
+        }
+      }
+      for (const [cityKey, abbr] of Object.entries(NFL_DST_CITY_TO_ABBR)) {
+        if (stripped.includes(cityKey)) {
+          const hit = state.players.find(
+            (p) => p.position === "D/ST" && (p.proTeam === abbr || (abbr === "WSH" && p.proTeam === "WAS"))
+          );
+          if (hit) return hit;
+        }
+      }
+    }
+  }
+
+  // Fallback substring match for punctuation or suffix differences
   for (const [k, p] of state.playerByNormName.entries()) {
     if (k.includes(norm) || norm.includes(k)) return p;
   }
@@ -872,8 +941,10 @@ function renderBoardGuidance() {
   const sess = activeSession();
   const cur = getCurrentPickMeta(sess);
 
-  // Sync optimal/urgent highlights on position filter buttons
+  // Sync recommended target / optimal / urgent highlights on position filter buttons
   const onesieWin = ranking?.onesieWindows;
+  const targetPos = ranking?.targetPositions;
+  const targetByPos = new Map((targetPos?.targets || []).map((t) => [t.pos, t]));
   const optimalSet = new Set(onesieWin?.optimalPositions || []);
   const urgentSet = new Set(
     [onesieWin?.te, onesieWin?.qb, onesieWin?.dst, onesieWin?.k]
@@ -884,16 +955,47 @@ function renderBoardGuidance() {
   if (filtersEl) {
     for (const b of filtersEl.querySelectorAll("button[data-pos]")) {
       const p = b.dataset.pos;
-      const isUrg = !cur.complete && urgentSet.has(p);
-      const isOpt = !cur.complete && optimalSet.has(p);
-      b.classList.toggle("pos-urgent", isUrg);
-      b.classList.toggle("pos-optimal", isOpt && !isUrg);
-      if (isUrg) {
-        b.title = `Urgent target window for ${p} this round`;
-      } else if (isOpt) {
-        b.title = `Optimal strategy round to draft ${p}`;
+      b.classList.remove(
+        "pos-urgent",
+        "pos-optimal",
+        "pos-target-primary",
+        "pos-target-secondary",
+        "pos-target-emerald",
+        "pos-target-amber"
+      );
+      b.title = "";
+      if (cur.complete || p === "ALL") continue;
+
+      if (targetPos && !targetPos.isLimitedSet) {
+        const t = targetByPos.get(p);
+        if (t) {
+          if (t.priority === "urgent") {
+            b.classList.add("pos-urgent");
+          } else if (t.priority === "primary") {
+            b.classList.add("pos-target-primary");
+          } else if (t.tone === "purple") {
+            b.classList.add("pos-optimal");
+          } else if (t.tone === "emerald") {
+            b.classList.add("pos-target-emerald");
+          } else if (t.tone === "amber") {
+            b.classList.add("pos-target-amber");
+          } else {
+            b.classList.add("pos-target-secondary");
+          }
+          const tierWord = t.priority === "urgent" ? "Urgent target" : t.priority === "primary" ? "Recommended target" : "Secondary target";
+          b.title = `${tierWord} (${t.tag}): ${t.reason}`;
+        }
       } else {
-        b.title = "";
+        // Limited mandatory set (e.g. Rd 15 D/ST, Rd 16 K, must-fill): keep urgent/optimal cues on mandatory positions
+        const isUrg = urgentSet.has(p);
+        const isOpt = optimalSet.has(p);
+        if (isUrg) {
+          b.classList.add("pos-urgent");
+          b.title = `Urgent target window for ${p} this round`;
+        } else if (isOpt) {
+          b.classList.add("pos-optimal");
+          b.title = `Optimal strategy round to draft ${p}`;
+        }
       }
     }
   }
@@ -933,6 +1035,34 @@ function renderBoardGuidance() {
         </div>
       `);
     }
+  }
+
+  // 1b. Recommended Target Positions strip (shown whenever there is NOT a limited mandatory position set)
+  if (targetPos && !targetPos.isLimitedSet && targetPos.targets.length > 0) {
+    const targetPillsHtml = targetPos.targets
+      .map((t) => {
+        const icon = t.priority === "urgent" ? "🔥" : t.priority === "primary" ? "★" : "◆";
+        const isFiltered = state.posFilter === t.pos;
+        const prioCls = `target-pill-${t.priority}`;
+        const toneCls = `target-tone-${t.tone || "emerald"}`;
+        return `
+          <button type="button" class="target-pill ${prioCls} ${toneCls} ${isFiltered ? "is-filtered" : ""}" data-guidance-pos="${escapeHtml(t.pos)}" title="${escapeHtml(t.reason)}">
+            <span class="target-pill-pos">${icon} ${escapeHtml(t.pos)}</span>
+            <span class="target-pill-tag">${escapeHtml(t.tag)}</span>
+          </button>
+        `;
+      })
+      .join("");
+
+    blocks.push(`
+      <div class="target-strip">
+        <div class="target-strip-head">
+          <span class="onesie-strip-label target-strip-label">🎯 TARGET NOW</span>
+          <span class="target-phase-tag">${escapeHtml(targetPos.phaseLabel)}</span>
+        </div>
+        <div class="target-pills">${targetPillsHtml}</div>
+      </div>
+    `);
   }
 
   // 2. Early QB Hoarding Alert banner (only when we haven't drafted a QB1 yet)
@@ -1013,84 +1143,124 @@ function renderBoard() {
     return;
   }
 
-  // Build rank index map from overall ranking
+  // Build rank index map & Top 3 Strategy Fits map from overall ranking
   const globalRankMap = new Map();
   state.lastRanking.ranked.forEach((it, idx) => globalRankMap.set(it.player.id, idx + 1));
+  const topFitMap = new Map((state.lastRanking?.topFits || []).map((f) => [f.playerId, f]));
 
-  const html = displayItems
-    .map((item) => {
-      const p = item.player;
-      const gRank = globalRankMap.get(p.id) || 0;
-      const snipe = state.lastSnipeMap.get(p.id);
-      const isSelected = state.selectedPlayerId === p.id;
+  const showTop3Sections =
+    !cur.complete &&
+    state.posFilter === "ALL" &&
+    !state.searchQuery.trim() &&
+    displayItems.length > 0;
+  const topSectionSub = state.lastRanking?.targetPositions?.phaseLabel
+    ? `Best fits · ${state.lastRanking.targetPositions.phaseLabel}`
+    : `Best strategy fits · Rd ${state.lastRanking?.round || 1}`;
 
-      // Render signal chips + snipe badge
-      const chipsHtml = [];
-      for (const ch of item.chips.slice(0, 3)) {
-        chipsHtml.push(`<span class="chip chip-${ch.tone}">${escapeHtml(ch.text)}</span>`);
-      }
-      if (snipe && snipe.picksBetween > 0) {
-        if (snipe.snipePct >= 70) {
-          chipsHtml.push(
-            `<span class="chip chip-rose" title="Monte Carlo risk before your next turn">🔥 ${snipe.snipePct}% Snipe${snipe.topThreat ? ` (${escapeHtml(snipe.topThreat)})` : ""}</span>`
-          );
-        } else if (snipe.snipePct >= 35) {
-          chipsHtml.push(
-            `<span class="chip chip-amber" title="Monte Carlo risk before your next turn">⚡ ${snipe.snipePct}% Risk${snipe.topThreat ? ` (${escapeHtml(snipe.topThreat)})` : ""}</span>`
-          );
-        } else if (snipe.snipePct <= 15 && gRank <= 12) {
-          chipsHtml.push(
-            `<span class="chip chip-muted" title="Likely survives to your next pick">🛡 ${snipe.survivalPct}% Survives</span>`
-          );
-        }
-      }
-
-      // 1-tap action buttons
-      let actionsHtml = "";
-      if (!cur.complete) {
-        if (state.mode === "sim") {
-          if (isMyTurn) {
-            actionsHtml = `<button class="btn btn-sm btn-primary" data-action="draft-me" data-pid="${p.id}">Draft</button>`;
-          } else {
-            actionsHtml = `<button class="btn btn-sm" disabled title="Wait for your turn in Sim Mode">Wait</button>`;
-          }
-        } else {
-          // Live Mode: fast 1-tap Draft (Me) or X Taken
-          if (isMyTurn) {
-            actionsHtml = `
-              <button class="btn btn-sm btn-primary" data-action="draft-me" data-pid="${p.id}" title="Draft for Cascavel Capybaras">Draft Me</button>
-              <button class="btn btn-sm" data-action="mark-taken" data-pid="${p.id}" title="Mark taken by another team">✕</button>
-            `;
-          } else {
-            actionsHtml = `
-              <button class="btn btn-sm" data-action="mark-taken" data-pid="${p.id}" title="Mark drafted by ${escapeHtml(cur.teamName)}">✕ Taken</button>
-              <button class="btn btn-sm btn-primary" data-action="draft-me" data-pid="${p.id}" title="Force draft for Me" style="opacity:0.78;">Me</button>
-            `;
-          }
-        }
-      }
-
-      const bcTag = p.bcTier != null ? `T${p.bcTier}` : "—";
-      const fpTag = p.fpRank ? ` · ${escapeHtml(p.fpRank)}` : "";
-
-      return `
-        <div class="player-row ${isSelected ? "selected" : ""}" data-pid="${p.id}">
-          <div class="rank-num ${gRank <= 3 ? "top3" : ""}">#${gRank}</div>
-          <div class="player-main">
-            <div class="player-head">
-              <span class="pos-badge ${posBadgeClass(p.position)}">${escapeHtml(p.position)}</span>
-              <span class="player-name">${escapeHtml(p.name)}</span>
-              <span class="player-meta">${escapeHtml(p.proTeam)} · Bye W${p.byeWeek || "?"} · ADP ${escapeHtml(p.adpFormatted)} · BC ${bcTag}${fpTag}</span>
-            </div>
-            ${chipsHtml.length ? `<div class="chips-row">${chipsHtml.join("")}</div>` : ""}
-          </div>
-          <div class="row-actions">${actionsHtml}</div>
+  const chunks = [];
+  displayItems.forEach((item, idx) => {
+    if (showTop3Sections && idx === 0) {
+      chunks.push(`
+        <div class="board-section-header top-fits-header">
+          <span>★ TOP 3 STRATEGY FITS</span>
+          <span class="player-meta">${escapeHtml(topSectionSub)}</span>
         </div>
-      `;
-    })
-    .join("");
+      `);
+    }
+    if (showTop3Sections && idx === 3) {
+      chunks.push(`
+        <div class="board-section-header next-board-header">
+          <span>NEXT ON STRATEGY BOARD</span>
+          <span class="player-meta">${filtered.length - 3} more available</span>
+        </div>
+      `);
+    }
 
-  container.innerHTML = html;
+    const p = item.player;
+    const gRank = globalRankMap.get(p.id) || 0;
+    const topFit = !cur.complete ? topFitMap.get(p.id) : null;
+    const snipe = state.lastSnipeMap.get(p.id);
+    const isSelected = state.selectedPlayerId === p.id;
+
+    // Render signal chips + snipe badge
+    const chipsHtml = [];
+    for (const ch of item.chips.slice(0, 3)) {
+      chipsHtml.push(`<span class="chip chip-${ch.tone}">${escapeHtml(ch.text)}</span>`);
+    }
+    if (snipe && snipe.picksBetween > 0) {
+      if (snipe.snipePct >= 70) {
+        chipsHtml.push(
+          `<span class="chip chip-rose" title="Monte Carlo risk before your next turn">🔥 ${snipe.snipePct}% Snipe${snipe.topThreat ? ` (${escapeHtml(snipe.topThreat)})` : ""}</span>`
+        );
+      } else if (snipe.snipePct >= 35) {
+        chipsHtml.push(
+          `<span class="chip chip-amber" title="Monte Carlo risk before your next turn">⚡ ${snipe.snipePct}% Risk${snipe.topThreat ? ` (${escapeHtml(snipe.topThreat)})` : ""}</span>`
+        );
+      } else if (snipe.snipePct <= 15 && gRank <= 12) {
+        chipsHtml.push(
+          `<span class="chip chip-muted" title="Likely survives to your next pick">🛡 ${snipe.survivalPct}% Survives</span>`
+        );
+      }
+    }
+
+    // 1-tap action buttons
+    let actionsHtml = "";
+    if (!cur.complete) {
+      if (state.mode === "sim") {
+        if (isMyTurn) {
+          actionsHtml = `<button class="btn btn-sm btn-primary" data-action="draft-me" data-pid="${p.id}">Draft</button>`;
+        } else {
+          actionsHtml = `<button class="btn btn-sm" disabled title="Wait for your turn in Sim Mode">Wait</button>`;
+        }
+      } else {
+        // Live Mode: fast 1-tap Draft (Me) or X Taken
+        if (isMyTurn) {
+          actionsHtml = `
+            <button class="btn btn-sm btn-primary" data-action="draft-me" data-pid="${p.id}" title="Draft for Cascavel Capybaras">Draft Me</button>
+            <button class="btn btn-sm" data-action="mark-taken" data-pid="${p.id}" title="Mark taken by another team">✕</button>
+          `;
+        } else {
+          actionsHtml = `
+            <button class="btn btn-sm" data-action="mark-taken" data-pid="${p.id}" title="Mark drafted by ${escapeHtml(cur.teamName)}">✕ Taken</button>
+            <button class="btn btn-sm btn-primary" data-action="draft-me" data-pid="${p.id}" title="Force draft for Me" style="opacity:0.78;">Me</button>
+          `;
+        }
+      }
+    }
+
+    const bcTag = p.bcTier != null ? `T${p.bcTier}` : "—";
+    const fpTag = p.fpRank ? ` · ${escapeHtml(p.fpRank)}` : "";
+    const rowClasses = ["player-row"];
+    if (topFit) rowClasses.push("top-fit", `top-fit-${topFit.rank}`);
+    if (isSelected) rowClasses.push("selected");
+
+    const fitBadgeHtml = topFit
+      ? `<span class="fit-badge fit-badge-${topFit.rank}">${topFit.rank === 1 ? "★ BEST FIT" : `★ #${topFit.rank} FIT`}</span>`
+      : "";
+    const fitReasonHtml =
+      topFit && topFit.fitSummary
+        ? `<div class="top-fit-reason">${escapeHtml(topFit.fitSummary)}</div>`
+        : "";
+
+    chunks.push(`
+      <div class="${rowClasses.join(" ")}" data-pid="${p.id}">
+        <div class="rank-num ${topFit ? `top3 rank-fit-${topFit.rank}` : gRank <= 3 ? "top3" : ""}">#${gRank}</div>
+        <div class="player-main">
+          <div class="player-head">
+            <span class="pos-badge ${posBadgeClass(p.position)}">${escapeHtml(p.position)}</span>
+            <span class="player-name">${escapeHtml(p.name)}</span>
+            ${fitBadgeHtml}
+            <span class="player-meta">${escapeHtml(p.proTeam)} · Bye W${p.byeWeek || "?"} · ADP ${escapeHtml(p.adpFormatted)} · BC ${bcTag}${fpTag}</span>
+          </div>
+          ${fitReasonHtml}
+          ${chipsHtml.length ? `<div class="chips-row">${chipsHtml.join("")}</div>` : ""}
+        </div>
+        <div class="row-actions">${actionsHtml}</div>
+      </div>
+    `);
+  });
+
+  container.innerHTML = chunks.join("");
 }
 
 function renderMyRoster() {
@@ -1099,18 +1269,24 @@ function renderMyRoster() {
   const myRoster = myPicks.map((h) => h.player);
   $("rosterCountLabel").textContent = `${myRoster.length} / 16`;
 
-  // Playbook Quotas & Dynamic Peak Bye Cluster (all bye weeks equally, core skill starters)
+  // Playbook Quotas & Dynamic Peak Bye Cluster (all bye weeks equally; QB+WR/TE stacks count as 2 core starters)
   const wrCount = myRoster.filter((p) => p.position === "WR").length;
   const rbCount = myRoster.filter((p) => p.position === "RB").length;
-  const coreSkillByes = {};
+  const myPassCatcherTeams = new Set(
+    myPicks.filter((h) => h.player.position === "WR" || h.player.position === "TE").map((h) => h.player.proTeam)
+  );
+  const coreStarterByes = {};
   for (const h of myPicks) {
-    if (h.round <= 8 && (h.player.position === "RB" || h.player.position === "WR" || h.player.position === "TE") && h.player.byeWeek) {
-      coreSkillByes[h.player.byeWeek] = (coreSkillByes[h.player.byeWeek] || 0) + 1;
+    const pos = h.player.position;
+    const isCoreStarter =
+      pos === "RB" || pos === "WR" || pos === "TE" || (pos === "QB" && myPassCatcherTeams.has(h.player.proTeam));
+    if (h.round <= 8 && isCoreStarter && h.player.byeWeek) {
+      coreStarterByes[h.player.byeWeek] = (coreStarterByes[h.player.byeWeek] || 0) + 1;
     }
   }
   let peakByeWeek = null;
   let peakByeCount = 0;
-  for (const [wk, cnt] of Object.entries(coreSkillByes)) {
+  for (const [wk, cnt] of Object.entries(coreStarterByes)) {
     if (cnt > peakByeCount) {
       peakByeCount = cnt;
       peakByeWeek = wk;
@@ -1120,7 +1296,7 @@ function renderMyRoster() {
   const curRound = getCurrentPickMeta(sess).round;
   const wrColor = curRound >= 5 && wrCount < 2 ? "var(--amber)" : "var(--accent)";
   const byeColor = peakByeCount >= 3 ? "var(--amber)" : "var(--text)";
-  const byeLabel = peakByeCount >= 2 ? `W${peakByeWeek} (${peakByeCount} skill)` : peakByeCount === 1 ? "Spread evenly" : "—";
+  const byeLabel = peakByeCount >= 2 ? `W${peakByeWeek} (${peakByeCount} core)` : peakByeCount === 1 ? "Spread evenly" : "—";
 
   $("quotaGrid").innerHTML = `
     <div class="quota-card">
@@ -1345,9 +1521,18 @@ function renderRationaleDrawer(playerId) {
     `
       : "";
 
-  const snapStr = p.usage?.snapPct != null ? `${Math.round(p.usage.snapPct)}%` : "—";
-  const rushStr = p.usage?.rushShare != null ? `${Math.round(p.usage.rushShare)}%` : "—";
-  const tgtStr = p.usage?.targetShare != null ? `${Math.round(p.usage.targetShare)}%` : "—";
+  const usageFallback = p.isRookie ? "Rookie" : p.missedPriorSeason ? "2025 IR" : "—";
+  const snapStr = p.usage?.snapPct != null ? `${Math.round(p.usage.snapPct)}%` : usageFallback;
+  const rushStr = p.usage?.rushShare != null ? `${Math.round(p.usage.rushShare)}%` : usageFallback;
+  const tgtStr = p.usage?.targetShare != null ? `${Math.round(p.usage.targetShare)}%` : usageFallback;
+  const woprStr = p.usage?.wopr != null ? Number(p.usage.wopr).toFixed(2) : usageFallback;
+  const aysStr = p.usage?.airYardsShare != null ? `${Math.round(p.usage.airYardsShare)}%` : usageFallback;
+  const offStr = p.teamOffense?.rank
+    ? `#${p.teamOffense.rank} ${p.teamOffense.tier === "top_half" ? "Top" : p.teamOffense.tier === "bottom_10" ? "Bot-10" : "Mid"}`
+    : "—";
+  const usageHeading = p.usage?.season
+    ? `5-Source Consensus, ${p.usage.season} Usage &amp; Offense`
+    : "5-Source Consensus, Usage &amp; Offense";
 
   const actionBtns = !cur.complete
     ? `
@@ -1379,7 +1564,7 @@ function renderRationaleDrawer(playerId) {
     ${snipeHtml}
 
     <div>
-      <div class="panel-title" style="margin-bottom:6px;">4-Source Consensus &amp; Usage</div>
+      <div class="panel-title" style="margin-bottom:6px;">${usageHeading}</div>
       <div class="stats-grid">
         <div class="stat-box"><div class="stat-label">Boris Chen</div><div class="stat-val">${p.bcTier != null ? `Tier ${p.bcTier}` : "—"}</div></div>
         <div class="stat-box"><div class="stat-label">FFC 8-Tm ADP</div><div class="stat-val">${escapeHtml(p.adpFormatted)}</div></div>
@@ -1387,6 +1572,9 @@ function renderRationaleDrawer(playerId) {
         <div class="stat-box"><div class="stat-label">Snap %</div><div class="stat-val">${snapStr}</div></div>
         <div class="stat-box"><div class="stat-label">Rush Share</div><div class="stat-val">${rushStr}</div></div>
         <div class="stat-box"><div class="stat-label">Target Share</div><div class="stat-val">${tgtStr}</div></div>
+        <div class="stat-box"><div class="stat-label">nflverse WOPR</div><div class="stat-val">${woprStr}</div></div>
+        <div class="stat-box"><div class="stat-label">Air Yards %</div><div class="stat-val">${aysStr}</div></div>
+        <div class="stat-box"><div class="stat-label">Team Offense</div><div class="stat-val">${escapeHtml(offStr)}</div></div>
       </div>
     </div>
 
@@ -1546,13 +1734,15 @@ function renderStrategyModalBody() {
     <div class="strat-section">
       <strong style="font-size:12px;">Playbook Rules &amp; Signal Modifiers</strong>
       <label class="strat-check"><input type="checkbox" id="cfgAvoidRbWr" ${cfg.avoidRbWrStack ? "checked" : ""} /> Avoid same-team RB+WR stacks in Rounds 1–7</label>
-      <label class="strat-check"><input type="checkbox" id="cfgQbStack" ${cfg.qbStackException ? "checked" : ""} /> Rd 8–9 Fallen-Elite QB+WR Stack Exception</label>
+      <label class="strat-check"><input type="checkbox" id="cfgOffenseEnv" ${cfg.offenseEnvTiebreaker ? "checked" : ""} /> Offense-Environment Tiebreaker (Rds 2–7: favor top-half NFL offenses within tier)</label>
+      <label class="strat-check"><input type="checkbox" id="cfgRd3EliteQb" ${cfg.allowRd3EliteQb ? "checked" : ""} /> Rd 3 Elite QB#1 Option (surface unanimous #1 overall Tier-1 QB in Rd 3 to weigh vs. WR/RB)</label>
+      <label class="strat-check"><input type="checkbox" id="cfgQbStack" ${cfg.qbStackException ? "checked" : ""} /> Rd 7–9 Fallen-Elite QB Exception (Top-5 / Tier-1-or-2 QB; stack is bonus tiebreaker)</label>
       <label class="strat-check"><input type="checkbox" id="cfgEarlyQbHoard" ${cfg.earlyQbHoardGuard ? "checked" : ""} /> Early QB Hoarding Guard (alert &amp; boost QB1 if rivals take backups / run starts)</label>
       <label class="strat-check"><input type="checkbox" id="cfgHoard" ${cfg.hoardContingency ? "checked" : ""} /> Rd 13–14 Hoarding Contingency (Backup QB/TE if ≥12 drafted)</label>
       <label class="strat-check"><input type="checkbox" id="cfgAutoFilterLate" ${cfg.autoFilterLateMandatory ? "checked" : ""} /> Auto-filter late rounds (Rd 15–16) to unfilled mandatory starters (D/ST, K, etc.)</label>
       <label class="strat-check"><input type="checkbox" id="cfgSteepAdp" ${cfg.steepAdpBoost ? "checked" : ""} /> Steep ADP Discount Boost (≥2 rounds past FFC ADP in Rds 7–14)</label>
       <label class="strat-check"><input type="checkbox" id="cfgTierCliff" ${cfg.tierCliffBoost ? "checked" : ""} /> Boris Chen Tier Cliff Boost (1–2 left in Tier 1–5)</label>
-      <label class="strat-check"><input type="checkbox" id="cfgByeTie" ${cfg.lightByeTiebreaker ? "checked" : ""} /> Light Uniform Bye-Week Tiebreaker (All weeks; QB+WR exempt)</label>
+      <label class="strat-check"><input type="checkbox" id="cfgByeTie" ${cfg.lightByeTiebreaker ? "checked" : ""} /> Light Uniform Bye-Week Tiebreaker (All weeks; stacks count as 2 starters)</label>
       <label class="strat-check"><input type="checkbox" id="cfgPuntKDst" ${cfg.puntKDst ? "checked" : ""} /> Punt D/ST (Rd 15) &amp; Kicker (Rd 16)</label>
       <label class="strat-check"><input type="checkbox" id="cfgBayesian" ${cfg.enableBayesianAdaptation ? "checked" : ""} /> Enable Live Bayesian Rival Strategy Adaptation</label>
     </div>
@@ -1632,6 +1822,8 @@ function saveStrategiesFromModal() {
     wrTargetRd5: Math.max(1, Math.min(4, Number($("cfgWrRd5").value) || 2)),
     wrTargetRd7: Math.max(2, Math.min(5, Number($("cfgWrRd7").value) || 3)),
     avoidRbWrStack: $("cfgAvoidRbWr").checked,
+    offenseEnvTiebreaker: $("cfgOffenseEnv").checked,
+    allowRd3EliteQb: $("cfgRd3EliteQb").checked,
     qbStackException: $("cfgQbStack").checked,
     earlyQbHoardGuard: $("cfgEarlyQbHoard").checked,
     hoardContingency: $("cfgHoard").checked,
@@ -1779,7 +1971,8 @@ function openGradeModal() {
     sess.pickHistory,
     getMySlot(sess),
     rosters,
-    Boolean(state.kit?.hasActuals2026)
+    Boolean(state.kit?.hasActuals2026),
+    state.myStrategy
   );
 
   const checksHtml = res.checks
@@ -2121,6 +2314,11 @@ async function boot() {
     for (const p of state.players) {
       state.playerById.set(String(p.id), p);
       state.playerByNormName.set(normalizeName(p.name), p);
+    }
+    const hintEl = $("boardHint");
+    if (hintEl && kit.asOfDate) {
+      hintEl.textContent = `Data: ${kit.asOfDate} · Tap player for rationale`;
+      hintEl.title = kit.snapshotNote || kit.asOfLabel || `Snapshot as of ${kit.asOfDate}`;
     }
   } catch (err) {
     $("boardList").innerHTML = `<div style="padding:20px; color:var(--rose);">Failed to load draft_kit.json: ${escapeHtml(err.message)}</div>`;
