@@ -65,7 +65,7 @@ Because this app uses native ES2022 modules with zero build step, GitHub Pages s
 
 ## 5. Dataset Snapshot & Annual August Refresh (Preparing for 2027)
 
-- **Default 2026 Training Snapshot (`--mode predraft_2026`):** Anchors every draft-board input strictly to **2026-09-03 (Pre-Week 1 Kickoff)**—combining 2026 pre-draft FFC 8-team Half-PPR ADP, pre-draft Boris Chen-style tiers & consensus positional ranks, completed 2025 full-season NFL usage (`snapPct`, `rushShare`, `targetShare`, `wopr`, `airYardsShare`), projected 2026 NFL team offense tiers, and all 32 NFL bye weeks (with real 2026 Weeks 1–11 actuals strictly segregated under `actuals2026` for the Post-Mock Grader).
+- **Default 2026 Training Snapshot (`--mode predraft_2026`):** Anchors every draft-board input strictly to **2026-09-03 (Pre-Week 1 Kickoff)**—combining 2026 pre-draft FFC 8-team Half-PPR ADP, pre-draft Boris Chen-style tiers & consensus positional ranks, completed 2025 full-season NFL usage (`snapPct`, `rushShare`, `targetShare`, `wopr`, `airYardsShare`), projected 2026 NFL team offense tiers, and all 32 NFL bye weeks (with real 2026 **Weeks 1–16** actuals strictly segregated under `actuals2026` for the Post-Mock Grader).
   ```powershell
   & "c:\Users\Marc\Documents\Fantasy Football\.venv\Scripts\python.exe" "c:\Users\Marc\Documents\Fantasy Football\scripts\export_draft_kit.py" --mode predraft_2026
   ```

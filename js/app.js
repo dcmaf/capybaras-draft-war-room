@@ -2004,7 +2004,7 @@ function openGradeModal() {
 
     outcomeHtml = `
       <div>
-        <div class="panel-title" style="margin-bottom:6px;">2026 Real-Season Outcome Grader (Weeks 1–11 Optimal Half-PPR)</div>
+        <div class="panel-title" style="margin-bottom:6px;">Real-Season Outcome Grader (${state.kit?.outcomeWeeks || "2026 Weeks 1-16"} Optimal Half-PPR)</div>
         <div class="player-meta" style="margin-bottom:6px;">
           Your mock roster finished <strong>#${res.outcome2026.myRank} of 8</strong> (${res.outcome2026.myPf.toFixed(1)} PF · ${res.outcome2026.myAllPlay.toFixed(1)}% All-Play Win Rate) against all 7 real rival personas!
         </div>

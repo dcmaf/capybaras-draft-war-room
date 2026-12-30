@@ -165,14 +165,21 @@ export function gradeMockDraft(
   const letter =
     score >= 95 ? "A+" : score >= 90 ? "A" : score >= 85 ? "A-" : score >= 80 ? "B+" : score >= 75 ? "B" : score >= 68 ? "C+" : "C";
 
-  // Optional 2026 Real-Season Outcome Grader (Weeks 1-11 optimal Half-PPR actuals)
+  // Optional 2026 Real-Season Outcome Grader (dynamic Weeks 1..maxWeek optimal Half-PPR actuals)
   let outcome2026 = null;
   if (hasActuals2026) {
+    let maxWeek = 11;
+    for (const roster of Object.values(rostersByTeam)) {
+      for (const p of roster) {
+        const wkKeys = Object.keys(p.actuals2026?.weeks || {}).map(Number).filter((n) => !Number.isNaN(n));
+        if (wkKeys.length) maxWeek = Math.max(maxWeek, ...wkKeys);
+      }
+    }
     const teamResults = [];
     for (const [teamName, roster] of Object.entries(rostersByTeam)) {
       const weekly = [];
       let totalPf = 0;
-      for (let w = 1; w <= 11; w++) {
+      for (let w = 1; w <= maxWeek; w++) {
         const pts = scoreOptimalWeek2026(roster, w);
         weekly.push(pts);
         totalPf += pts;
@@ -182,7 +189,7 @@ export function gradeMockDraft(
     // Compute All-Play Win % across all 8 teams
     for (const tr of teamResults) {
       let apW = 0, apTot = 0;
-      for (let w = 0; w < 11; w++) {
+      for (let w = 0; w < maxWeek; w++) {
         for (const opp of teamResults) {
           if (opp.teamName === tr.teamName) continue;
           apTot++;

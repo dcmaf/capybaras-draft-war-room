@@ -1,6 +1,7 @@
 /**
- * rivalPersonas.js - All 7 Cousins and Peeps rival behavioral profiles (2026 baseline)
- * Includes slot-adaptive Sloppy Mudpies (Hero RB early/mid, WR-WR late).
+ * rivalPersonas.js - All 7 Cousins and Peeps rival behavioral profiles (Full 2026 16-week baseline)
+ * Includes slot-adaptive Sloppy Mudpies (Hero RB early/mid, WR-WR late) and 2026 final-finish context.
+ * Zero-trade league (0 trades in 2026): draft-night positional balance is semi-permanent.
  */
 
 export const MY_TEAM_NAME = "Cascavel Capybaras";
@@ -21,7 +22,7 @@ export const RIVAL_PERSONAS = {
     teDraftCount: 1,
     dstRd: 15,
     kRd: 16,
-    note: "Sharpest rival (+7.5 ADP value). Adapts Hero RB early / WR-WR late; snipes >=2-rd RB/WR discounts in Rds 7-13.",
+    note: "Sharpest process rival (2026 #1 Seed 13-1, #3 Final; +7.5 ADP, 81.9% drafted core). Adapts Hero RB early / WR-WR late; snipes >=2-rd RB/WR discounts in Rds 7-13.",
   },
   "Little Buff Babies": {
     name: "Little Buff Babies",
@@ -36,7 +37,7 @@ export const RIVAL_PERSONAS = {
     teDraftCount: 2,
     dstRd: 14,
     kRd: 11,
-    note: "Solid ADP early (+6.1), then takes K Rd 11, D/ST Rd 14, 2 QBs & 2 TEs.",
+    note: "2026 #2 Seed (9-5, #4 Final). Solid ADP early (+6.1), then takes K Rd 11, D/ST Rd 14, 2 QBs & 2 TEs. Passive Thu FA (14 adds, 2 waivers).",
   },
   "Charlotte Innuendos": {
     name: "Charlotte Innuendos",
@@ -51,7 +52,7 @@ export const RIVAL_PERSONAS = {
     teDraftCount: 1,
     dstRd: 16,
     kRd: 15,
-    note: "Hammers RB early (RB-RB-WR-RB; 7 RBs drafted), reaches for TE Rd 6 and 2 QBs.",
+    note: "2026 Champion (10-4, 82.7% drafted core). Hammers RB early (RB-RB-WR-RB; 7 RBs, 0 RB waiver adds), reaches for TE Rd 6 and 2 QBs.",
   },
   "Bryce's Bumbling Baboons": {
     name: "Bryce's Bumbling Baboons",
@@ -66,7 +67,7 @@ export const RIVAL_PERSONAS = {
     teDraftCount: 2,
     dstRd: 15,
     kRd: 16,
-    note: "Heavy reacher (-9.1 ADP). Triggers Rd 3 QB run & Rd 5 TE run; drafts 2 QBs & 2 TEs.",
+    note: "2026 Runner-Up (8-6, 79.0% drafted core). Heavy reacher (-9.1 ADP) who triggers Rd 3 QB & Rd 5 TE runs (2 QBs, 2 TEs) but hunts 90th-pct ceiling anchors.",
   },
   "Carolina Corndawgz": {
     name: "Carolina Corndawgz",
@@ -81,7 +82,7 @@ export const RIVAL_PERSONAS = {
     teDraftCount: 1,
     dstRd: 16,
     kRd: 14,
-    note: "Takes elite QB Rd 3, K Rd 14, 2 QBs drafted, buys fallen brand-name veterans.",
+    note: "2026 #7 (4-10). Takes elite QB Rd 3, K Rd 14, 2 QBs drafted, buys fallen brand-name vets. Zero waivers all 16 weeks (12 evening FA adds).",
   },
   "The Pisgah Waterdogs": {
     name: "The Pisgah Waterdogs",
@@ -96,7 +97,7 @@ export const RIVAL_PERSONAS = {
     teDraftCount: 2,
     dstRd: 7,
     kRd: 8,
-    note: "Extreme reacher (-15.4 ADP): D/ST Rd 7, K Rd 8, 3 QBs, 2 TEs. Pushes huge RB/WR value down.",
+    note: "2026 #6 (4-10). Extreme reacher (-15.4 ADP): D/ST Rd 7, K Rd 8, 3 QBs, 2 TEs. Highest rival churn (51 adds, 25 waivers) & true panic drops.",
   },
   "D’s Nuts": {
     name: "D’s Nuts",
@@ -111,7 +112,7 @@ export const RIVAL_PERSONAS = {
     teDraftCount: 1,
     dstRd: 13,
     kRd: 16,
-    note: "Reaches for recognizable names (QB Rd 5, TE Rd 8, D/ST Rd 13); drafts 2 QBs.",
+    note: "2026 #8 (1-13). Reaches for brand names (QB Rd 5, TE Rd 8, D/ST Rd 13); drafts 2 QBs. Thu/Fri FA (22 adds, 1 waiver); impulse-dropped Pitts/Diggs/Gordon.",
   },
 };
 
